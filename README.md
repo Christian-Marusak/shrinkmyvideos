@@ -8,8 +8,20 @@ A desktop app for Windows and macOS that finds videos in a folder you choose, re
 H.265 (HEVC) on your graphics card and safely replaces the originals with smaller files. Everything
 runs locally; your videos never leave your computer.
 
-**Status: in development (Phase 1).** Windows only for now, verified with NVIDIA NVENC. This is not a
-finished product yet – try it on copies of your videos.
+**Status: early test version.** Verified on Windows with NVIDIA NVENC; macOS (Apple Silicon,
+VideoToolbox) builds and passes the automated tests. This is not a finished product yet – try it on
+copies of your videos.
+
+## Install
+
+Download the installer from the [Releases](https://github.com/Christian-Marusak/shrinkmyvideos/releases)
+page. ffmpeg is included; nothing else needs to be installed.
+
+- **Windows 10/11 (64-bit):** run `ShrinkMyVideos_…_x64-setup.exe`. The installer is not signed yet,
+  so Windows may show "Windows protected your PC" – click **More info → Run anyway**.
+- **macOS 11 or newer, Apple Silicon:** open `ShrinkMyVideos_…_aarch64.dmg` and drag the app to
+  Applications. The app is not signed yet, so the first time go to **System Settings → Privacy &
+  Security** and click **Open Anyway**. Intel Macs are not supported by this build.
 
 The full specification is in [SPEC.md](SPEC.md) (in Slovak). The logic is based on a field-tested
 script, [prekoduj-videa.ps1](prekoduj-videa.ps1), which shrank 808 videos from 1.21 TB to 154 GB
@@ -85,8 +97,22 @@ Aplikácia pre Windows a macOS, ktorá nájde videá v zvolenom priečinku, prek
 pomocou grafickej karty a bezpečne nahradí originály menšími súbormi. Všetko beží lokálne, videá
 neopúšťajú počítač.
 
-**Stav: vo vývoji (Fáza 1).** Zatiaľ iba Windows, overené s NVIDIA NVENC. Nie je to hotový produkt –
-skúšaj na kópiách videí.
+**Stav: skorá testovacia verzia.** Overené na Windowse s NVIDIA NVENC; na macOS (Apple Silicon,
+VideoToolbox) sa aplikácia zostaví a prejde automatickými testami. Nie je to hotový produkt – skúšaj
+na kópiách videí.
+
+### Inštalácia
+
+Inštalátor stiahni zo stránky [Releases](https://github.com/Christian-Marusak/shrinkmyvideos/releases).
+ffmpeg je súčasťou, nič ďalšie netreba inštalovať.
+
+- **Windows 10/11 (64-bit):** spusti `ShrinkMyVideos_…_x64-setup.exe`. Inštalátor zatiaľ nie je
+  podpísaný, preto Windows môže zobraziť „Windows chránil váš počítač“ – klikni na **Ďalšie informácie
+  → Spustiť aj tak**.
+- **macOS 11 a novší, Apple Silicon:** otvor `ShrinkMyVideos_…_aarch64.dmg` a pretiahni aplikáciu do
+  Applications. Aplikácia zatiaľ nie je podpísaná, preto pri prvom spustení choď do **Nastavenia
+  systému → Súkromie a bezpečnosť** a klikni na **Otvoriť aj tak**. Macy s procesorom Intel táto
+  verzia nepodporuje.
 
 Úplná špecifikácia je v [SPEC.md](SPEC.md). Logika vychádza z overeného skriptu
 [prekoduj-videa.ps1](prekoduj-videa.ps1), ktorý zmenšil 808 videí z 1,21 TB na 154 GB bez straty dát.

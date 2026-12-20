@@ -97,6 +97,9 @@ pub async fn init(app: AppHandle, state: State<'_, AppState>) -> Result<InitInfo
     tauri::async_runtime::spawn_blocking(move || {
         let tools = Tools::locate().map_err(|code| err(&code, ""))?;
         let encoders = detect_all(&tools);
+        if encoders.is_empty() {
+            return Err(err("no_encoder", ""));
+        }
         st.0.scale_threads.store(detect_scale_threads(&tools), Ordering::SeqCst);
         let cache = Cache::open(&data_dir.join("shrinkmyvideos.sqlite")).ok().map(Arc::new);
         *st.0.tools.lock().unwrap() = Some(tools);

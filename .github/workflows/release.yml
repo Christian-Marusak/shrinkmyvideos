@@ -1,0 +1,135 @@
+name: Release
+
+# Builds the installers (Windows setup.exe, macOS .dmg) and attaches them to a draft GitHub release.
+# Runs for a version tag (v0.1.0) or when started by hand (then the installers are only kept as
+# build artifacts).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FFMPEG_VERSION: "7.1.1"
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Fetch ffmpeg (static GPL build with x265 and the hardware encoders)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $name = "ffmpeg-$env:FFMPEG_VERSION-essentials_build"
+          $url = "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_VERSION/$name.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          "sha256 of the ffmpeg archive: $((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash)"
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl
+          New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
+          foreach ($tool in "ffmpeg", "ffprobe") {
+            Copy-Item "ffmpeg-dl/$name/bin/$tool.exe" "src-tauri/binaries/$tool-x86_64-pc-windows-msvc.exe"
+          }
+          & src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe -hide_banner -encoders | Select-String "hevc|265"
+      - name: Build the installer
+        run: |
+          npm ci
+          npx tauri build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  macos:
+    name: macOS disk image (Apple Silicon)
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Cache the ffmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-macos-arm64-vt-1
+      # Built from source so that it depends only on macOS itself and runs on any Apple Silicon Mac.
+      # Hardware encoding only (VideoToolbox): no x265, so this build is LGPL.
+      - name: Build ffmpeg from source
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" -o ffmpeg.tar.xz
+          echo "sha256 of the ffmpeg source: $(shasum -a 256 ffmpeg.tar.xz)"
+          tar -xf ffmpeg.tar.xz
+          cd "ffmpeg-$FFMPEG_VERSION"
+          ./configure --prefix="$GITHUB_WORKSPACE/ffmpeg-out" \
+            --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib \
+            --disable-shared --enable-static --disable-doc --disable-debug --disable-ffplay \
+            --extra-cflags="-mmacosx-version-min=11.0" --extra-ldflags="-mmacosx-version-min=11.0"
+          make -j"$(sysctl -n hw.ncpu)"
+          make install
+      - name: Check ffmpeg and prepare the sidecar
+        run: |
+          set -eu
+          bin="$GITHUB_WORKSPACE/ffmpeg-out/bin"
+          # must not depend on anything outside the system
+          if otool -L "$bin/ffmpeg" "$bin/ffprobe" | grep -E "/opt/homebrew|/usr/local"; then
+            echo "ffmpeg depends on Homebrew libraries"; exit 1
+          fi
+          "$bin/ffmpeg" -nostdin -hide_banner -loglevel error -f lavfi -i testsrc=size=320x240:rate=25:duration=1 \
+            -c:v hevc_videotoolbox -q:v 62 -allow_sw 0 -pix_fmt nv12 -tag:v hvc1 -y check.mp4
+          "$bin/ffprobe" -v error -show_entries stream=codec_name -of csv=p=0 check.mp4
+          mkdir -p src-tauri/binaries
+          cp "$bin/ffmpeg" src-tauri/binaries/ffmpeg-aarch64-apple-darwin
+          cp "$bin/ffprobe" src-tauri/binaries/ffprobe-aarch64-apple-darwin
+      - name: Unit tests
+        working-directory: src-tauri
+        env:
+          SHRINKMYVIDEOS_FFMPEG_DIR: ${{ github.workspace }}/ffmpeg-out/bin
+        run: |
+          npm --prefix .. ci
+          npm --prefix .. run build
+          cargo test --lib
+      - name: Build the disk image
+        run: npx tauri build --bundles dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: [windows, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la installers
+          gh release create "$TAG" installers/* --draft --prerelease \
+            --title "ShrinkMyVideos $TAG" --notes-file .github/release-notes.md

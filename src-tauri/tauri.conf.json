@@ -31,6 +31,18 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/ffmpeg", "binaries/ffprobe"]
+    "externalBin": ["binaries/ffmpeg", "binaries/ffprobe"],
+    "shortDescription": "Shrink your video archive. Safely.",
+    "longDescription": "Re-encodes videos to H.265 (HEVC) on the graphics card and safely replaces the originals.",
+    "copyright": "GPL-3.0-or-later",
+    "category": "Video",
+    "licenseFile": "../LICENSE",
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
   }
 }

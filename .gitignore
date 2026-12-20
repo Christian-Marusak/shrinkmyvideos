@@ -15,3 +15,6 @@ src-tauri/binaries/
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+
+# separate build output used for installers
+src-tauri/target-installer/

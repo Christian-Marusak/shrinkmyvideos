@@ -56,7 +56,7 @@ function errorText(e: unknown): string {
 
 export default function App() {
   const [init, setInit] = useState<InitInfo | null>(null);
-  const [initFailed, setInitFailed] = useState(false);
+  const [initFailed, setInitFailed] = useState<"" | "ffmpegMissing" | "noEncoder">("");
   const [encoder, setEncoder] = useState<EncoderKind | null>(null);
   const [step, setStep] = useState<Step>("pick");
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +88,7 @@ export default function App() {
         const match = info.encoders.find((e) => e.kind === saved) ?? info.encoders[0];
         setEncoder(match?.kind ?? null);
       })
-      .catch(() => setInitFailed(true));
+      .catch((e) => setInitFailed((e as Partial<CmdError>)?.code === "no_encoder" ? "noEncoder" : "ffmpegMissing"));
   }, []);
 
   const chooseEncoder = (kind: EncoderKind) => {
@@ -250,7 +250,7 @@ export default function App() {
               </span>
             </>
           ) : (
-            <span className="muted">{initFailed ? t("ffmpegMissing") : t("starting")}</span>
+            <span className="muted">{initFailed ? t(initFailed) : t("starting")}</span>
           )}
         </div>
       </header>

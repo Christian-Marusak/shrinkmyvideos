@@ -67,11 +67,12 @@ fn trial(tools: &Tools, extra: &[&str]) -> bool {
 }
 
 /// Every encoder that actually works on this computer (checked by encoding a single frame),
-/// recommended first: graphics cards, then the processor.
+/// recommended first: graphics cards, then the processor. Empty when the bundled ffmpeg has no
+/// HEVC encoder that works here (e.g. a hardware-only build on a computer without that hardware).
 pub fn detect_all(tools: &Tools) -> Vec<EncoderKind> {
     let candidates =
         [EncoderKind::VideoToolbox, EncoderKind::Nvenc, EncoderKind::Amf, EncoderKind::Qsv, EncoderKind::X265];
-    let mut found: Vec<EncoderKind> = candidates
+    candidates
         .into_iter()
         .filter(|k| match k {
             // tried with the quality setting we really use: on Intel Macs the hardware encoder
@@ -82,11 +83,7 @@ pub fn detect_all(tools: &Tools) -> Vec<EncoderKind> {
             }
             _ => trial(tools, &["-c:v", k.ffmpeg_name()]),
         })
-        .collect();
-    if found.is_empty() {
-        found.push(EncoderKind::X265);
-    }
-    found
+        .collect()
 }
 
 /// Whether this ffmpeg build supports multi-threaded pixel format conversion.
@@ -95,8 +92,10 @@ pub fn detect_scale_threads(tools: &Tools) -> bool {
 }
 
 /// The default encoder: a graphics card if one works, otherwise the processor.
+/// (If nothing works at all, x265 is returned and the encode fails with a clear error.)
 pub fn detect(tools: &Tools) -> EncoderSetup {
-    EncoderSetup { kind: detect_all(tools)[0], scale_threads: detect_scale_threads(tools) }
+    let kind = detect_all(tools).first().copied().unwrap_or(EncoderKind::X265);
+    EncoderSetup { kind, scale_threads: detect_scale_threads(tools) }
 }
 
 /// Videos encoded at once: 2–4 on a GPU depending on processor cores, always 1 with x265.
