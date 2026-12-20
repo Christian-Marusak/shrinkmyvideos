@@ -1,0 +1,17 @@
+# zostavovanie
+node_modules/
+dist/
+target/
+src-tauri/target/
+src-tauri/gen/
+
+# pribalene binarky ffmpeg (stahuju sa skriptom, nepatria do gitu)
+src-tauri/binaries/
+
+# lokalne subory
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
