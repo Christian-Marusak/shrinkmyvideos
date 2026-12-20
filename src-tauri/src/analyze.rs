@@ -29,7 +29,7 @@ pub struct VideoItem {
     pub mbps: f64,
     /// rough estimate of the size after re-encoding
     pub est_size: u64,
-    /// why the video is not offered or not checked:
+    /// why the video is not offered (unreadable, already_*) or offered but not checked:
     /// unreadable | already_hevc | already_av1 | has_hevc_copy | low_bitrate
     pub note: Option<String>,
     /// warning for videos that may be editing material: prores | ten_bit_422
@@ -114,10 +114,6 @@ pub fn build_item(entry: &FileEntry, roots: &[PathBuf], info: Option<&VideoInfo>
         item.note = Some(format!("already_{}", info.codec));
         return item;
     }
-    if has_hevc_copy(path, &scan.all_lower) {
-        item.note = Some("has_hevc_copy".to_string());
-        return item;
-    }
     item.offer = true;
     item.checked = true;
     let prores = info.codec == "prores";
@@ -133,6 +129,11 @@ pub fn build_item(entry: &FileEntry, roots: &[PathBuf], info: Option<&VideoInfo>
         // rough estimate: camera H.264 shrinks to about a quarter, ProRes even more
         let ratio = if prores { 0.12 } else { 0.25 };
         item.est_size = (entry.size as f64 * ratio) as u64;
+    }
+    // an `_HEVC` copy already lies next to it: still selectable, only not checked by default
+    if has_hevc_copy(path, &scan.all_lower) {
+        item.note = Some("has_hevc_copy".to_string());
+        item.checked = false;
     }
     item
 }

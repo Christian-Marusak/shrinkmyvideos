@@ -37,7 +37,16 @@ impl Plan {
         let final_name = if delete_original {
             format!("{stem}.{out_ext}")
         } else {
-            format!("{stem}_HEVC.{out_ext}")
+            // an existing copy is never overwritten: the next one is saved as `_HEVC_2`, `_HEVC_3`, …
+            let first = format!("{stem}_HEVC.{out_ext}");
+            if src.with_file_name(&first).exists() {
+                (2..100)
+                    .map(|n| format!("{stem}_HEVC_{n}.{out_ext}"))
+                    .find(|name| !src.with_file_name(name).exists())
+                    .unwrap_or(first)
+            } else {
+                first
+            }
         };
         Plan {
             src: src.to_path_buf(),

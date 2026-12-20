@@ -188,7 +188,10 @@ fn analysis_marks_what_not_to_offer_and_uses_cache() {
     assert!(normal.est_size < normal.size);
 
     let copy = by_name("s kopiou.mp4");
-    assert!(!copy.offer && copy.note.as_deref() == Some("has_hevc_copy"));
+    assert!(
+        copy.offer && !copy.checked && copy.note.as_deref() == Some("has_hevc_copy"),
+        "a video with an _HEVC copy is offered but not checked"
+    );
 
     let broken = by_name("pokazene.mp4");
     assert!(!broken.offer && broken.note.as_deref() == Some("unreadable"));
@@ -330,9 +333,49 @@ fn existing_target_is_never_overwritten() {
     gen_h264(&src, 2);
     let taken = tmp.path().join("klip_HEVC.mp4");
     fs::write(&taken, b"cudzie data").unwrap();
+    // keeping the original: the new video gets the next free name, the existing copy stays as it was
     let (_, events) = run_jobs(&[job(&src, false)]);
+    assert_eq!(result_of(&events, 0).0, "ok");
+    assert_eq!(fs::read(&taken).unwrap(), b"cudzie data");
+    let second = tmp.path().join("klip_HEVC_2.mp4");
+    assert_eq!(probe(tools(), &second).unwrap().codec, "hevc");
+    assert!(src.exists(), "the original must stay");
+    // and once more: `_HEVC_3`, nothing overwritten
+    let second_bytes = fs::read(&second).unwrap();
+    let (_, events) = run_jobs(&[job(&src, false)]);
+    assert_eq!(result_of(&events, 0).0, "ok");
+    assert!(tmp.path().join("klip_HEVC_3.mp4").exists());
+    assert_eq!(fs::read(&second).unwrap(), second_bytes);
+    assert_no_leftovers(tmp.path());
+}
+
+#[test]
+fn replacing_never_overwrites_a_different_existing_file() {
+    let tmp = TempDir::new().unwrap();
+    // `klip.avi` would be replaced by `klip.mp4`, but that name belongs to another file
+    let src = tmp.path().join("klip.avi");
+    gen_h264(&src, 2);
+    let taken = tmp.path().join("klip.mp4");
+    fs::write(&taken, b"cudzie data").unwrap();
+    let before = fs::read(&src).unwrap();
+    let (_, events) = run_jobs(&[job(&src, true)]);
     assert_eq!(result_of(&events, 0), ("skipped".to_string(), "target_exists".to_string()));
     assert_eq!(fs::read(&taken).unwrap(), b"cudzie data");
+    assert_eq!(fs::read(&src).unwrap(), before);
+}
+
+#[test]
+fn video_with_a_copy_can_still_replace_its_original() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("klip.mp4");
+    gen_h264(&src, 2);
+    let copy = tmp.path().join("klip_HEVC.mp4");
+    fs::write(&copy, b"cudzie data").unwrap();
+    let (_, events) = run_jobs(&[job(&src, true)]);
+    assert_eq!(result_of(&events, 0).0, "ok");
+    assert_eq!(probe(tools(), &src).unwrap().codec, "hevc", "the original name now holds the new video");
+    assert_eq!(fs::read(&copy).unwrap(), b"cudzie data", "the existing copy is not touched");
+    assert_no_leftovers(tmp.path());
 }
 
 #[test]
