@@ -5,11 +5,13 @@ import { fmtEta, fmtNum, fmtSize, t } from "./i18n";
 interface Props {
   selected: VideoItem[];
   del: Set<string>;
+  encoderName: string;
+  parallel: number;
   onBack: () => void;
   onStart: () => void;
 }
 
-export default function ConfirmStep({ selected, del, onBack, onStart }: Props) {
+export default function ConfirmStep({ selected, del, encoderName, parallel, onBack, onStart }: Props) {
   const [agreed, setAgreed] = useState(false);
   const toDelete = selected.filter((i) => del.has(i.path));
   const size = selected.reduce((s, i) => s + i.size, 0);
@@ -19,38 +21,57 @@ export default function ConfirmStep({ selected, del, onBack, onStart }: Props) {
   const keep = selected.length - toDelete.length;
 
   return (
-    <main className="confirm">
-      <h1>{t("confirmTitle")}</h1>
-      <dl className="facts">
-        <dt>{t("cVideos")}</dt>
-        <dd>{fmtNum(selected.length)}</dd>
-        <dt>{t("cDuration")}</dt>
-        <dd>{fmtEta(duration)}</dd>
-        <dt>{t("cSize")}</dt>
-        <dd>{fmtSize(size)}</dd>
-        <dt>{t("cEst")}</dt>
-        <dd>≈ {fmtSize(est)}</dd>
-        <dt>{t("cFreed")}</dt>
-        <dd>≈ {fmtSize(freed)}</dd>
-        {keep > 0 && (
-          <>
-            <dt>{t("cKeep")}</dt>
-            <dd>
-              {fmtNum(keep)} <span className="muted">({t("cKeepNote")})</span>
-            </dd>
-          </>
-        )}
-      </dl>
+    <main className="page">
+      <div className="page-body narrow">
+        <h1>{t("confirmTitle")}</h1>
+        <div className="stats">
+          <div className="stat">
+            <span>{t("cVideos")}</span>
+            <strong>{fmtNum(selected.length)}</strong>
+          </div>
+          <div className="stat">
+            <span>{t("cDuration")}</span>
+            <strong>{fmtEta(duration)}</strong>
+          </div>
+          <div className="stat">
+            <span>{t("cSize")}</span>
+            <strong>{fmtSize(size)}</strong>
+          </div>
+          <div className="stat accent">
+            <span>{t("cEst")}</span>
+            <strong>≈ {fmtSize(est)}</strong>
+          </div>
+        </div>
 
-      {toDelete.length > 0 && (
-        <section className="danger-panel">
-          <h2>{t("deleteTitle", { n: fmtNum(toDelete.length) })}</h2>
-          <p>{t("deleteText")}</p>
-          <label>
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> {t("deleteAgree")}
-          </label>
+        <section className="card">
+          <dl className="facts">
+            <dt>{t("encoder")}</dt>
+            <dd>
+              {encoderName} <span className="muted">· {t("parallel", { n: parallel })}</span>
+            </dd>
+            <dt>{t("cFreed")}</dt>
+            <dd>≈ {fmtSize(freed)}</dd>
+            {keep > 0 && (
+              <>
+                <dt>{t("cKeep")}</dt>
+                <dd>
+                  {fmtNum(keep)} <span className="muted">({t("cKeepNote")})</span>
+                </dd>
+              </>
+            )}
+          </dl>
         </section>
-      )}
+
+        {toDelete.length > 0 && (
+          <section className="danger-panel">
+            <h2>{t("deleteTitle", { n: fmtNum(toDelete.length) })}</h2>
+            <p>{t("deleteText")}</p>
+            <label>
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> {t("deleteAgree")}
+            </label>
+          </section>
+        )}
+      </div>
 
       <footer className="footer">
         <button onClick={onBack}>{t("back")}</button>

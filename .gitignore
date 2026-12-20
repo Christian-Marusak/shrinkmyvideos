@@ -1,14 +1,14 @@
-# zostavovanie
+# build output
 node_modules/
 dist/
 target/
 src-tauri/target/
 src-tauri/gen/
 
-# pribalene binarky ffmpeg (stahuju sa skriptom, nepatria do gitu)
+# bundled ffmpeg binaries (fetched by a script, they do not belong in git)
 src-tauri/binaries/
 
-# lokalne subory
+# local files
 .env
 .env.*
 *.log

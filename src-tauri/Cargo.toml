@@ -1,12 +1,12 @@
 [package]
-name = "zmensovac"
+name = "shrinkmyvideos"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Zmenšovanie videí do H.265 s bezpečnou výmenou originálov"
+description = "Shrinks videos to H.265 and safely replaces the originals"
 
 [lib]
-name = "zmensovac_lib"
+name = "shrinkmyvideos_lib"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

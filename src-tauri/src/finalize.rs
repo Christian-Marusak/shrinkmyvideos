@@ -1,7 +1,7 @@
-//! Kontrola nového videa a bezpečná výmena za originál.
+//! Verification of the new video and a safe swap with the original.
 //!
-//! Originál sa zmaže až vtedy, keď nové video prešlo všetkými kontrolami a leží na svojom mieste.
-//! Pri akejkoľvek chybe ostane originál nedotknutý.
+//! The original is deleted only after the new video has passed every check and is in its final place.
+//! On any error the original is left untouched.
 
 use crate::encoder::output_ext;
 use crate::probe::{probe, VideoInfo};
@@ -11,20 +11,20 @@ use crate::tools::Tools;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Nové video musí mať najviac 90 % veľkosti originálu, inak sa zahodí.
+/// The new video must be at most 90 % of the original's size, otherwise it is discarded.
 pub const MAX_SIZE_RATIO: f64 = 0.9;
-/// Najväčší dovolený rozdiel dĺžky nového videa a originálu (sekundy).
+/// Largest allowed difference in duration between the new video and the original (seconds).
 pub const MAX_DURATION_DIFF: f64 = 1.5;
 
-/// Kde budú ležať súbory jedného videa.
+/// Where the files belonging to one video will live.
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub src: PathBuf,
-    /// rozpracované nové video: `názov.hevcpart.mov`
+    /// new video in progress: `name.hevcpart.mov`
     pub tmp: PathBuf,
-    /// konečné miesto nového videa
+    /// final location of the new video
     pub final_path: PathBuf,
-    /// originál odložený počas výmeny: `názov.hevcorig.mov`
+    /// original set aside during the swap: `name.hevcorig.mov`
     pub backup: PathBuf,
     pub delete_original: bool,
 }
@@ -48,7 +48,7 @@ impl Plan {
         }
     }
 
-    /// Cieľ už existuje a nie je to samotný originál – video sa preskočí.
+    /// The target already exists and is not the original itself – the video is skipped.
     pub fn target_taken(&self) -> bool {
         self.final_path != self.src && self.final_path.exists()
     }
@@ -57,23 +57,23 @@ impl Plan {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Ok { in_bytes: u64, out_bytes: u64, deleted: bool },
-    /// nové video nie je aspoň o 10 % menšie – zahodené, originál ostal
+    /// the new video is not at least 10 % smaller – discarded, the original stays
     NotSmaller { in_bytes: u64, out_bytes: u64 },
     /// `code`: ffmpeg_failed | verify_failed | source_missing | target_exists | swap_failed
     Error { code: &'static str, detail: String },
 }
 
-/// Iba pre testy: napodobní pád aplikácie v danom bode výmeny (bez upratania).
+/// Tests only: simulates an application crash at the given point of the swap (no cleanup).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrashPoint {
-    /// originál je už odložený, nové video ešte nie je na mieste
+    /// the original is already set aside, the new video is not in place yet
     AfterBackupRename,
-    /// nové video je na mieste, odložený originál ešte nie je zmazaný
+    /// the new video is in place, the set-aside original is not deleted yet
     AfterMove,
 }
 
 fn discard(tmp: &Path) {
-    // Windows uvoľní súbor chvíľu po skončení ffmpeg
+    // Windows releases the file a moment after ffmpeg exits
     for _ in 0..20 {
         if !tmp.exists() || fs::remove_file(tmp).is_ok() {
             return;
@@ -82,7 +82,7 @@ fn discard(tmp: &Path) {
     }
 }
 
-/// Zmaže rozpracovaný súbor (po chybe alebo zastavení).
+/// Deletes the in-progress file (after an error or a stop).
 pub fn discard_partial(plan: &Plan) {
     discard(&plan.tmp);
 }
@@ -101,7 +101,7 @@ impl From<std::io::Error> for SwapError {
 
 fn swap(plan: &Plan, moved: &mut bool, crash: Option<CrashPoint>) -> Result<(), SwapError> {
     if plan.delete_original {
-        // bezpečné poradie: originál odložiť -> nové video na jeho miesto -> až potom originál zmazať
+        // safe order: set the original aside -> move the new video into its place -> only then delete the original
         fs::rename(&plan.src, &plan.backup)?;
         if crash == Some(CrashPoint::AfterBackupRename) {
             return Err(SwapError::SimulatedCrash);
@@ -125,13 +125,13 @@ fn swap(plan: &Plan, moved: &mut bool, crash: Option<CrashPoint>) -> Result<(), 
     Ok(())
 }
 
-/// Vráti originál na miesto, ak výmena zlyhala uprostred.
+/// Puts the original back in place if the swap failed midway.
 fn roll_back(plan: &Plan, moved: bool) {
     if plan.backup.exists() && !plan.src.exists() {
         let _ = fs::rename(&plan.backup, &plan.src);
     } else if plan.backup.exists() && moved && plan.final_path == plan.src {
-        // nové video už leží na mieste originálu, ale odložený originál sa nepodarilo zmazať:
-        // nové zahodíme a originál vrátime
+        // the new video already sits in the original's place, but the set-aside original could not be deleted:
+        // discard the new one and restore the original
         if fs::remove_file(&plan.final_path).is_ok() {
             let _ = fs::rename(&plan.backup, &plan.src);
         }
@@ -139,7 +139,7 @@ fn roll_back(plan: &Plan, moved: bool) {
     discard(&plan.tmp);
 }
 
-/// Skontroluje nové video a vymení ho za originál (alebo ho uloží vedľa ako `_HEVC`).
+/// Verifies the new video and swaps it with the original (or saves it alongside as `_HEVC`).
 pub fn finalize(
     tools: &Tools,
     plan: &Plan,
@@ -148,12 +148,12 @@ pub fn finalize(
     stderr_tail: &str,
     crash: Option<CrashPoint>,
 ) -> Outcome {
-    // 1. ffmpeg skončil bez chyby a súbor existuje
+    // 1. ffmpeg exited without an error and the file exists
     if !ffmpeg_ok || !plan.tmp.exists() {
         discard(&plan.tmp);
         return Outcome::Error { code: "ffmpeg_failed", detail: stderr_tail.to_string() };
     }
-    // 2. nový súbor sa dá prečítať, je v HEVC a sedí dĺžka
+    // 2. the new file is readable, is HEVC and the duration matches
     let verified = match probe(tools, &plan.tmp) {
         Some(new) => new.codec == "hevc" && (new.duration - src_info.duration).abs() <= MAX_DURATION_DIFF,
         None => false,
@@ -170,12 +170,12 @@ pub fn finalize(
     let created = src_meta.created().ok();
     let modified = src_meta.modified().ok();
     let out_bytes = fs::metadata(&plan.tmp).map(|m| m.len()).unwrap_or(0);
-    // 3. aspoň o 10 % menšie (už skomprimované videá z internetu sa prekódovaním zväčšujú)
+    // 3. at least 10 % smaller (already compressed videos from the internet grow when re-encoded)
     if out_bytes == 0 || out_bytes as f64 >= in_bytes as f64 * MAX_SIZE_RATIO {
         discard(&plan.tmp);
         return Outcome::NotSmaller { in_bytes, out_bytes };
     }
-    // 4. výmena
+    // 4. swap
     let mut moved = false;
     match swap(plan, &mut moved, crash) {
         Ok(()) => {}
@@ -191,7 +191,7 @@ pub fn finalize(
             return Outcome::Error { code: "swap_failed", detail: e.to_string() };
         }
     }
-    // 5. pôvodný dátum vytvorenia aj zmeny (nedá sa vrátiť späť, preto chyba tu nie je dôvod na zlyhanie)
+    // 5. original creation and modification dates (the swap cannot be undone, so an error here is no reason to fail)
     let _ = sys::set_times(&plan.final_path, created, modified);
     Outcome::Ok { in_bytes, out_bytes, deleted: plan.delete_original }
 }

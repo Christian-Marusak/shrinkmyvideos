@@ -1,12 +1,24 @@
 const sk = {
-  appName: "Zmenšovač",
+  appName: "ShrinkMyVideos",
+  tagline: "Zmenši svoj archív videí. Bezpečne.",
+  stepPick: "Výber",
+  stepList: "Zoznam",
+  stepConfirm: "Potvrdenie",
+  stepRun: "Priebeh",
+  recommended: "odporúčané",
+  safeNote: "Originál sa zmaže až po kontrole nového videa – a iba ak o to požiadaš.",
+  statFound: "Nájdené videá",
+  statSize: "Veľkosť spolu",
+  statSelected: "Vybrané",
+  statAfter: "Odhad po",
+  statSaving: "Odhad úspory",
   starting: "Hľadám grafickú kartu…",
   ffmpegMissing: "Nenašiel sa ffmpeg. Aplikácia bez neho nevie pracovať.",
   encoder: "Enkóder",
-  enc_hevc_nvenc: "NVIDIA NVENC (grafická karta)",
-  enc_hevc_amf: "AMD AMF (grafická karta)",
-  enc_hevc_qsv: "Intel Quick Sync (grafická karta)",
-  enc_libx265: "procesor (x265) – pomalé, ale kvalitné",
+  enc_hevc_nvenc: "NVIDIA NVENC",
+  enc_hevc_amf: "AMD AMF",
+  enc_hevc_qsv: "Intel Quick Sync",
+  enc_libx265: "Procesor (x265) – pomalé",
   parallel: "{n} videá naraz",
   quality: "kvalita {n}",
 
@@ -112,6 +124,7 @@ const sk = {
   err_folder_missing: "Priečinok neexistuje: {detail}",
   err_no_space: "Na disku {vol} nie je dosť miesta na dočasné súbory: treba {need}, voľných je {free}.",
   err_nothing_selected: "Nie je vybrané žiadne video.",
+  err_encoder_unavailable: "Tento enkóder na počítači nefunguje: {detail}",
   err_generic: "Chyba: {detail}",
 };
 
@@ -119,14 +132,26 @@ type Dict = typeof sk;
 export type Key = keyof Dict;
 
 const en: Dict = {
-  appName: "Zmenšovač",
+  appName: "ShrinkMyVideos",
+  tagline: "Shrink your video archive. Safely.",
+  stepPick: "Choose",
+  stepList: "Videos",
+  stepConfirm: "Confirm",
+  stepRun: "Progress",
+  recommended: "recommended",
+  safeNote: "An original is deleted only after the new video is verified – and only if you ask for it.",
+  statFound: "Videos found",
+  statSize: "Total size",
+  statSelected: "Selected",
+  statAfter: "Est. after",
+  statSaving: "Est. saving",
   starting: "Looking for a graphics card…",
   ffmpegMissing: "ffmpeg was not found. The app cannot work without it.",
   encoder: "Encoder",
-  enc_hevc_nvenc: "NVIDIA NVENC (graphics card)",
-  enc_hevc_amf: "AMD AMF (graphics card)",
-  enc_hevc_qsv: "Intel Quick Sync (graphics card)",
-  enc_libx265: "processor (x265) – slow but high quality",
+  enc_hevc_nvenc: "NVIDIA NVENC",
+  enc_hevc_amf: "AMD AMF",
+  enc_hevc_qsv: "Intel Quick Sync",
+  enc_libx265: "Processor (x265) – slow",
   parallel: "{n} videos at once",
   quality: "quality {n}",
 
@@ -232,10 +257,11 @@ const en: Dict = {
   err_folder_missing: "Folder does not exist: {detail}",
   err_no_space: "Drive {vol} does not have enough space for temporary files: {need} needed, {free} free.",
   err_nothing_selected: "No video is selected.",
+  err_encoder_unavailable: "This encoder does not work on this computer: {detail}",
   err_generic: "Error: {detail}",
 };
 
-/** Jazyk podľa systému: slovenčina (a čeština) → SK, inak EN. */
+/** Language follows the system: Slovak (and Czech) → SK, otherwise EN. */
 export const lang: "sk" | "en" = /^(sk|cs)/i.test(navigator.language) ? "sk" : "en";
 const dict: Dict = lang === "sk" ? sk : en;
 
@@ -245,7 +271,7 @@ export function t(key: Key, vars?: Record<string, string | number>): string {
   return text;
 }
 
-/** Preklad kódu z jadra (poznámka, stav, chyba); neznámy kód sa zobrazí tak, ako prišiel. */
+/** Translates a code from the core (note, status, error); an unknown code is shown as it came. */
 export function tCode(prefix: string, code: string | null | undefined): string {
   if (!code) return "";
   const key = `${prefix}${code}`;
@@ -266,7 +292,7 @@ export function fmtNum(value: number, digits = 0): string {
   return num(digits).format(value);
 }
 
-/** Dĺžka videa: 1:05 alebo 1:02:03 */
+/** Video length: 1:05 or 1:02:03 */
 export function fmtClock(sec: number): string {
   const s = Math.round(sec);
   const h = Math.floor(s / 3600);
@@ -275,7 +301,7 @@ export function fmtClock(sec: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
-/** Zostávajúci čas slovom: 2 h 5 min */
+/** Remaining time in words: 2 h 5 min */
 export function fmtEta(sec: number): string {
   if (sec < 0) return t("etaCounting");
   const s = Math.round(sec);

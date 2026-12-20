@@ -1,4 +1,4 @@
-//! Analýza nájdených videí: ffprobe (s pamäťou) a rozhodnutie, čo sa ponúkne na prekódovanie.
+//! Analysis of the videos found: ffprobe (with a cache) and the decision on what is offered for re-encoding.
 
 use crate::cache::Cache;
 use crate::probe::{probe, VideoInfo};
@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-/// Riadok tabuľky videí.
+/// One row of the video table.
 #[derive(Clone, Debug, Serialize)]
 pub struct VideoItem {
     pub path: String,
-    /// cesta od vybraného priečinka
+    /// path relative to the selected folder
     pub rel: String,
     pub name: String,
     pub dir: String,
@@ -27,16 +27,16 @@ pub struct VideoItem {
     pub pix_fmt: String,
     pub ten_bit: bool,
     pub mbps: f64,
-    /// hrubý odhad veľkosti po prekódovaní
+    /// rough estimate of the size after re-encoding
     pub est_size: u64,
-    /// prečo sa video neponúka alebo nie je zaškrtnuté:
+    /// why the video is not offered or not checked:
     /// unreadable | already_hevc | already_av1 | has_hevc_copy | low_bitrate
     pub note: Option<String>,
-    /// upozornenie pri videách, ktoré môžu byť materiál na strih: prores | ten_bit_422
+    /// warning for videos that may be editing material: prores | ten_bit_422
     pub warning: Option<String>,
-    /// dá sa vybrať na prekódovanie
+    /// can be selected for re-encoding
     pub offer: bool,
-    /// predvolene zaškrtnuté
+    /// checked by default
     pub checked: bool,
 }
 
@@ -50,8 +50,8 @@ pub fn mtime_ms(entry: &FileEntry) -> i64 {
     entry.modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// Pod touto hodnotou (Mb/s) sa video prekódovaním pravdepodobne nezmenší.
-/// Základ je 15 Mb/s pre 1080p, pre iné rozlíšenia sa prepočíta podľa počtu bodov.
+/// Below this value (Mb/s) re-encoding will probably not make the video smaller.
+/// The baseline is 15 Mb/s for 1080p; other resolutions are scaled by pixel count.
 pub fn low_bitrate_limit(width: u32, height: u32) -> f64 {
     let pixels = (width as f64 * height as f64).max(1.0);
     15.0 * (pixels / (1920.0 * 1080.0)).powf(0.75)
@@ -130,14 +130,14 @@ pub fn build_item(entry: &FileEntry, roots: &[PathBuf], info: Option<&VideoInfo>
         item.note = Some("low_bitrate".to_string());
         item.checked = false;
     } else {
-        // hrubý odhad: H.264 z fotoaparátu sa zmenší asi na štvrtinu, ProRes ešte viac
+        // rough estimate: camera H.264 shrinks to about a quarter, ProRes even more
         let ratio = if prores { 0.12 } else { 0.25 };
         item.est_size = (entry.size as f64 * ratio) as u64;
     }
     item
 }
 
-/// Analyzuje všetky nájdené videá. `progress(hotových, spolu)`.
+/// Analyzes all the videos found. `progress(done, total)`.
 pub fn analyze(
     tools: &Tools,
     cache: Option<&Cache>,
@@ -188,7 +188,7 @@ pub fn analyze(
         }
         infos[i] = info;
     }
-    // nečitateľné súbory si nepamätáme – môže ísť o dočasnú chybu disku
+    // unreadable files are not cached – it may be a temporary disk error
     if let Some(cache) = cache {
         cache.put_many(&fresh);
     }

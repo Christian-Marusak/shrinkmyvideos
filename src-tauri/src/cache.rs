@@ -1,4 +1,4 @@
-//! SQLite: pamäť analýzy (druhý beh je okamžitý) a záznam o každom spracovanom videu.
+//! SQLite: analysis cache (the second run is instant) and a log entry for every processed video.
 
 use crate::probe::VideoInfo;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -148,7 +148,7 @@ fn csv_field(text: &str) -> String {
     }
 }
 
-/// Záznam ako CSV (bodkočiarka, UTF-8 s BOM – otvorí ho Excel). `header` je preložená hlavička.
+/// The log as CSV (semicolon-separated, UTF-8 with BOM – Excel opens it). `header` is the translated header row.
 pub fn log_to_csv(rows: &[LogRow], header: &str) -> String {
     let mut out = String::from("\u{feff}");
     out.push_str(header);

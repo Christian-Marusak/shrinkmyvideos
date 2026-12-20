@@ -1,4 +1,4 @@
-//! Rad úloh: spúšťa N procesov ffmpeg naraz, číta ich priebeh a po skončení volá kontrolu a výmenu.
+//! Job queue: runs N ffmpeg processes at once, reads their progress and calls verification and swap when they finish.
 
 use crate::encoder::{build_args, EncoderSetup};
 use crate::finalize::{discard_partial, finalize, Outcome, Plan};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub struct JobSpec {
     pub path: PathBuf,
     pub delete_original: bool,
-    /// dĺžka z analýzy (na výpočet celkového priebehu)
+    /// duration from the analysis (used to compute overall progress)
     pub duration: f64,
 }
 
@@ -33,9 +33,9 @@ pub struct RunningProgress {
     pub id: usize,
     pub pct: u32,
     pub speed: f64,
-    /// zostávajúce sekundy, -1 = ešte sa počíta
+    /// seconds remaining, -1 = still being calculated
     pub eta_sec: i64,
-    /// kódovanie skončilo, súbor sa dokončuje a kontroluje
+    /// encoding has ended, the file is being finalized and verified
     pub saving: bool,
 }
 
@@ -47,10 +47,10 @@ pub struct Summary {
     pub errors: usize,
     pub skipped: usize,
     pub cancelled: usize,
-    /// súčet veľkostí úspešne prekódovaných originálov a nových videí
+    /// total sizes of the successfully re-encoded originals and of the new videos
     pub in_bytes: u64,
     pub out_bytes: u64,
-    /// skutočne uvoľnené miesto (iba tam, kde sa zmazal originál)
+    /// space actually freed (only where the original was deleted)
     pub freed_bytes: u64,
     pub elapsed_sec: f64,
     pub stopped: bool,
@@ -78,7 +78,7 @@ pub enum Event {
         output: String,
         /// ok | not_smaller | error | skipped | cancelled
         status: String,
-        /// kód dôvodu pri chybe alebo preskočení
+        /// reason code for an error or a skip
         code: String,
         detail: String,
         in_bytes: u64,
@@ -121,7 +121,7 @@ impl Running {
     }
 }
 
-/// Spracuje jeden riadok z `-progress pipe:1`.
+/// Parses one line of `-progress pipe:1` output.
 fn parse_progress_line(line: &str, live: &mut Live) {
     let Some((key, value)) = line.trim().split_once('=') else { return };
     match key {
@@ -153,7 +153,7 @@ fn prepare(tools: &Tools, setup: &EncoderSetup, cfg: &QueueConfig, id: usize, jo
     let skip = |code, in_bytes| Prepared::Skipped { code, detail: String::new(), in_bytes, error: false };
     let Ok(meta) = std::fs::metadata(&job.path) else { return skip("missing", 0) };
     let in_bytes = meta.len();
-    // čerstvá analýza tesne pred kódovaním – súbor sa od zoznamu mohol zmeniť
+    // fresh probe right before encoding – the file may have changed since it was listed
     let Some(info) = probe(tools, &job.path) else {
         return Prepared::Skipped { code: "unreadable", detail: String::new(), in_bytes, error: true };
     };
@@ -199,7 +199,7 @@ fn prepare(tools: &Tools, setup: &EncoderSetup, cfg: &QueueConfig, id: usize, jo
         readers.push(std::thread::spawn(move || {
             let mut reader = BufReader::new(err);
             let mut buf = Vec::new();
-            // chybové hlášky nemusia byť platné UTF-8
+            // error messages are not necessarily valid UTF-8
             while reader.read_until(b'\n', &mut buf).map(|n| n > 0).unwrap_or(false) {
                 let line = String::from_utf8_lossy(&buf).trim().to_string();
                 buf.clear();
@@ -219,7 +219,7 @@ fn prepare(tools: &Tools, setup: &EncoderSetup, cfg: &QueueConfig, id: usize, jo
 struct State<'a> {
     emit: &'a dyn Fn(Event),
     summary: Summary,
-    /// súčet dĺžok dokončených videí (na celkový priebeh)
+    /// total duration of the finished videos (for overall progress)
     done_sec: f64,
     finished: usize,
 }
@@ -258,8 +258,8 @@ impl State<'_> {
     }
 }
 
-/// Spracuje celý zoznam. Blokuje, kým všetko neskončí alebo kým sa nenastaví `stop`.
-/// Počas behu bráni spánku počítača.
+/// Processes the whole list. Blocks until everything finishes or `stop` is set.
+/// Keeps the computer from sleeping while it runs.
 pub fn run(
     tools: &Tools,
     setup: &EncoderSetup,
@@ -281,7 +281,7 @@ pub fn run(
 
     loop {
         if stop.load(Ordering::Relaxed) || disk_lost {
-            // zastaviť rozbehnuté ffmpeg a upratať nedokončené súbory; originály ostávajú
+            // stop the running ffmpeg processes and clean up unfinished files; the originals stay
             for mut r in running.drain(..) {
                 let _ = r.child.kill();
                 let _ = r.child.wait();
@@ -335,7 +335,7 @@ pub fn run(
                     state.finish(r.id, job, String::new(), "not_smaller", "", String::new(), in_bytes, out_bytes, false);
                 }
                 Outcome::Error { code, detail } => {
-                    // priečinok zmizol = odpojený disk: zastaviť všetko a nepokračovať
+                    // the folder is gone = disk disconnected: stop everything and do not continue
                     if !r.plan.src.parent().map(|p| p.exists()).unwrap_or(true) {
                         disk_lost = true;
                     }

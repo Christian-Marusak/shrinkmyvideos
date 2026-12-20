@@ -1,12 +1,12 @@
-# Zmenšovač
+<p align="center"><img src="assets/logo.svg" width="120" alt="ShrinkMyVideos logo"></p>
+
+# ShrinkMyVideos
 
 **English** · [Slovensky](#slovensky)
 
 A desktop app for Windows and macOS that finds videos in a folder you choose, re-encodes them to
 H.265 (HEVC) on your graphics card and safely replaces the originals with smaller files. Everything
 runs locally; your videos never leave your computer.
-
-"Zmenšovač" is Slovak for "shrinker". It is a working title.
 
 **Status: in development (Phase 1).** Windows only for now, verified with NVIDIA NVENC. This is not a
 finished product yet – try it on copies of your videos.
@@ -29,8 +29,8 @@ without losing data.
 
 ## Encoding rules
 
-- Encoder is picked automatically: NVIDIA NVENC, AMD AMF, Intel Quick Sync, otherwise the processor
-  (x265).
+- You choose the encoder: NVIDIA NVENC, AMD AMF, Intel Quick Sync or the processor (x265). Only the
+  ones that actually work on your computer are offered; a graphics card is recommended.
 - 10-bit sources stay 10-bit (HEVC Main10), 8-bit sources go to Main.
 - `.mov` stays `.mov` with audio untouched, `.mp4` stays `.mp4`, other containers go to `.mp4`.
 - Videos that are already HEVC or AV1 are not offered. Videos with a low bitrate are offered but not
@@ -92,7 +92,8 @@ skúšaj na kópiách videí.
 
 ### Pravidlá kódovania
 
-- Enkóder sa vyberie sám: NVIDIA NVENC, AMD AMF, Intel Quick Sync, inak procesor (x265).
+- Enkóder si vyberieš: NVIDIA NVENC, AMD AMF, Intel Quick Sync alebo procesor (x265). Ponúknu sa iba
+  tie, ktoré na počítači naozaj fungujú; odporúčaná je grafická karta.
 - 10-bitové zdroje ostávajú 10-bitové (HEVC Main10), 8-bitové idú do Main.
 - `.mov` ostáva `.mov` so zvukom bez zmeny, `.mp4` ostáva `.mp4`, ostatné idú do `.mp4`.
 - Videá, ktoré už sú v HEVC alebo AV1, sa neponúkajú. Videá s nízkym dátovým tokom sa ponúknu, ale

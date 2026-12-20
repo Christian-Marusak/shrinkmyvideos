@@ -1,9 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export interface InitInfo {
-  encoder: { kind: "hevc_nvenc" | "hevc_amf" | "hevc_qsv" | "libx265"; scale_threads: boolean };
+export type EncoderKind = "hevc_nvenc" | "hevc_amf" | "hevc_qsv" | "libx265";
+
+export interface EncoderOption {
+  kind: EncoderKind;
+  gpu: boolean;
+  /** how many videos this encoder handles at once on this computer */
   parallel: number;
+}
+
+export interface InitInfo {
+  /** encoders that work on this computer, recommended first */
+  encoders: EncoderOption[];
   quality: number;
 }
 
@@ -112,7 +121,7 @@ export const api = {
   init: () => invoke<InitInfo>("init"),
   scan: (roots: string[]) => invoke<ScanReport>("scan", { roots }),
   cancelScan: () => invoke<void>("cancel_scan"),
-  start: (jobs: JobReq[]) => invoke<void>("start", { jobs }),
+  start: (jobs: JobReq[], encoder: EncoderKind) => invoke<void>("start", { jobs, encoder }),
   stop: () => invoke<void>("stop"),
   exportLog: (path: string, header: string) => invoke<number>("export_log", { path, header }),
   onScanProgress: (fn: (p: ScanProgress) => void): Promise<UnlistenFn> =>

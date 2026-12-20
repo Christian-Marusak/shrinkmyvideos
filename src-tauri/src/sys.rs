@@ -1,5 +1,5 @@
-//! Veci závislé od operačného systému: spúšťanie procesov bez okna, ukončenie procesov
-//! spolu s aplikáciou, zabránenie spánku, voľné miesto na disku, dátumy súborov.
+//! Operating-system-specific things: spawning processes without a window, terminating processes
+//! together with the application, preventing sleep, free disk space, file dates.
 
 use std::fs::{FileTimes, OpenOptions};
 use std::io;
@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::SystemTime;
 
-/// Príkaz pre ffmpeg/ffprobe: bez konzolového okna a bez vstupu z klávesnice.
+/// A command for ffmpeg/ffprobe: no console window and no keyboard input.
 pub fn command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     cmd.stdin(Stdio::null());
@@ -20,8 +20,8 @@ pub fn command(program: &Path) -> Command {
     cmd
 }
 
-/// Zaradí proces do skupiny, ktorú systém ukončí spolu s aplikáciou (aj pri jej páde),
-/// aby po nej neostal bežať ffmpeg.
+/// Puts the process into a group that the system terminates together with the application
+/// (even if it crashes), so that no ffmpeg is left running behind it.
 pub fn adopt(child: &Child) {
     #[cfg(windows)]
     win::adopt(child);
@@ -29,7 +29,7 @@ pub fn adopt(child: &Child) {
     let _ = child;
 }
 
-/// Kým existuje, počítač nezaspí. Musí vzniknúť aj zaniknúť v tom istom vlákne.
+/// While it exists, the computer will not sleep. Must be created and dropped on the same thread.
 pub struct KeepAwake(());
 
 impl KeepAwake {
@@ -53,7 +53,7 @@ impl Drop for KeepAwake {
     }
 }
 
-/// Voľné miesto (v bajtoch) na disku, kde leží `path`. `None`, ak sa nedá zistiť.
+/// Free space (in bytes) on the disk that holds `path`. `None` if it cannot be determined.
 pub fn free_bytes(path: &Path) -> Option<u64> {
     #[cfg(windows)]
     {
@@ -66,7 +66,7 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
     }
 }
 
-/// Nastaví súboru dátum vytvorenia (kde to systém umožňuje) a dátum zmeny.
+/// Sets the file's creation date (where the system allows it) and modification date.
 pub fn set_times(path: &Path, created: Option<SystemTime>, modified: Option<SystemTime>) -> io::Result<()> {
     let file = OpenOptions::new().write(true).open(path)?;
     let mut times = FileTimes::new();

@@ -114,16 +114,34 @@ export default function ListStep({ report, checked, del, setChecked, setDel, sel
 
   return (
     <main className="list">
+      <div className="stats in-list">
+        <div className="stat">
+          <span>{t("statFound")}</span>
+          <strong>{fmtNum(report.items.length)}</strong>
+        </div>
+        <div className="stat">
+          <span>{t("statSize")}</span>
+          <strong>{fmtSize(totalSize)}</strong>
+        </div>
+        <div className="stat">
+          <span>{t("statSelected")}</span>
+          <strong>{fmtNum(selected.length)}</strong>
+          <small>{fmtSize(selSize)}</small>
+        </div>
+        <div className="stat">
+          <span>{t("statAfter")}</span>
+          <strong>≈ {fmtSize(selEst)}</strong>
+        </div>
+        <div className="stat accent">
+          <span>{t("statSaving")}</span>
+          <strong>{selSize > 0 ? `−${fmtNum(100 - (100 * selEst) / selSize)} %` : "—"}</strong>
+          <small>{selSize > 0 ? `≈ ${fmtSize(selSize - selEst)}` : ""}</small>
+        </div>
+      </div>
+
       <div className="toolbar">
-        <div>
-          <strong>{t("listSummary", { count: fmtNum(report.items.length), size: fmtSize(totalSize) })}</strong>
-          <div className="muted">
-            {report.items.length === 0
-              ? t("nothingFound")
-              : !anyOffer
-                ? t("nothingToOffer")
-                : t("listSelected", { count: fmtNum(selected.length), size: fmtSize(selSize), est: fmtSize(selEst) })}
-          </div>
+        <div className="muted">
+          {report.items.length === 0 ? t("nothingFound") : !anyOffer ? t("nothingToOffer") : ""}
         </div>
         <input
           type="search"
@@ -216,7 +234,7 @@ export default function ListStep({ report, checked, del, setChecked, setDel, sel
                   <span className="cell num">{item.mbps > 0 ? fmtNum(item.mbps) : ""}</span>
                   <span className="cell">{fmtDate(item.modified_ms)}</span>
                   <span className="cell note" title={noteText(item)}>
-                    {noteText(item)}
+                    {noteText(item) && <i className="pill">{noteText(item)}</i>}
                   </span>
                   <span className="cell">
                     {isChecked && (

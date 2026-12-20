@@ -1,14 +1,14 @@
-//! Výber enkódera a zostavenie príkazu pre ffmpeg. Pravidlá sú prenesené z prekoduj-videa.ps1.
+//! Encoder selection and the ffmpeg command line. The rules are carried over from prekoduj-videa.ps1.
 
 use crate::probe::VideoInfo;
 use crate::sys;
 use crate::tools::Tools;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Stdio;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EncoderKind {
     #[serde(rename = "hevc_nvenc")]
     Nvenc,
@@ -38,7 +38,7 @@ impl EncoderKind {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct EncoderSetup {
     pub kind: EncoderKind,
-    /// táto verzia ffmpeg vie viacvláknový prevod farieb (`scale=threads=0`)
+    /// this ffmpeg build supports multi-threaded pixel format conversion (`scale=threads=0`)
     pub scale_threads: bool,
 }
 
@@ -56,17 +56,30 @@ fn trial(tools: &Tools, extra: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-/// Enkóder sa vyberie skúšobným zakódovaním jednej snímky: grafická karta, inak procesor.
-pub fn detect(tools: &Tools) -> EncoderSetup {
-    let kind = [EncoderKind::Nvenc, EncoderKind::Amf, EncoderKind::Qsv]
+/// Every encoder that actually works on this computer (checked by encoding a single frame),
+/// recommended first: graphics cards, then the processor.
+pub fn detect_all(tools: &Tools) -> Vec<EncoderKind> {
+    let mut found: Vec<EncoderKind> = [EncoderKind::Nvenc, EncoderKind::Amf, EncoderKind::Qsv, EncoderKind::X265]
         .into_iter()
-        .find(|k| trial(tools, &["-c:v", k.ffmpeg_name()]))
-        .unwrap_or(EncoderKind::X265);
-    let scale_threads = trial(tools, &["-vf", "scale=threads=0,format=yuv420p"]);
-    EncoderSetup { kind, scale_threads }
+        .filter(|k| trial(tools, &["-c:v", k.ffmpeg_name()]))
+        .collect();
+    if found.is_empty() {
+        found.push(EncoderKind::X265);
+    }
+    found
 }
 
-/// Počet videí naraz: GPU 2–4 podľa jadier procesora, x265 vždy 1.
+/// Whether this ffmpeg build supports multi-threaded pixel format conversion.
+pub fn detect_scale_threads(tools: &Tools) -> bool {
+    trial(tools, &["-vf", "scale=threads=0,format=yuv420p"])
+}
+
+/// The default encoder: a graphics card if one works, otherwise the processor.
+pub fn detect(tools: &Tools) -> EncoderSetup {
+    EncoderSetup { kind: detect_all(tools)[0], scale_threads: detect_scale_threads(tools) }
+}
+
+/// Videos encoded at once: 2–4 on a GPU depending on processor cores, always 1 with x265.
 pub fn default_parallel(kind: EncoderKind, cores: usize) -> usize {
     if kind.is_gpu() {
         (cores / 6).clamp(2, 4)
@@ -100,7 +113,7 @@ pub fn video_args(setup: &EncoderSetup, quality: u32, ten_bit: bool) -> Vec<Stri
             if ten_bit { "yuv420p10le" } else { "yuv420p" },
         ),
     };
-    // prevod farieb (napr. 4:2:2 -> 4:2:0) na všetkých jadrách, nie iba na jednom
+    // convert the pixel format (e.g. 4:2:2 -> 4:2:0) on all cores, not just one
     if setup.scale_threads {
         args.extend(s(&["-vf", &format!("scale=threads=0,format={pix_fmt}")]));
     } else {
@@ -110,7 +123,7 @@ pub fn video_args(setup: &EncoderSetup, quality: u32, ten_bit: bool) -> Vec<Stri
     args
 }
 
-/// `.mov` ostáva `.mov`, `.mp4` ostáva `.mp4` (s pôvodnou veľkosťou písmen), ostatné idú do `.mp4`.
+/// `.mov` stays `.mov`, `.mp4` stays `.mp4` (keeping the original letter case), everything else goes to `.mp4`.
 pub fn output_ext(src: &Path) -> String {
     let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext.to_lowercase().as_str() {
@@ -119,7 +132,7 @@ pub fn output_ext(src: &Path) -> String {
     }
 }
 
-/// Zvuk sa kopíruje bez zmeny v `.mov` (GH5 tam má nekomprimovaný zvuk) a keď je AAC, AC3 alebo MP3.
+/// Audio is copied untouched in `.mov` (the GH5 stores uncompressed audio there) and when it is AAC, AC3 or MP3.
 pub fn audio_args(out_ext: &str, audio_codec: &str) -> Vec<String> {
     if out_ext.eq_ignore_ascii_case("mov") || ["aac", "ac3", "eac3", "mp3"].contains(&audio_codec) {
         s(&["-c:a", "copy"])
@@ -128,20 +141,20 @@ pub fn audio_args(out_ext: &str, audio_codec: &str) -> Vec<String> {
     }
 }
 
-/// Celý príkaz ffmpeg pre jedno video. Priebeh ide na štandardný výstup (`-progress pipe:1`).
+/// The full ffmpeg command for one video. Progress goes to standard output (`-progress pipe:1`).
 pub fn build_args(setup: &EncoderSetup, quality: u32, src: &Path, info: &VideoInfo, tmp: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
     let mut push = |items: Vec<String>| args.extend(items.into_iter().map(OsString::from));
     push(s(&["-nostdin", "-xerror", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y", "-i"]));
     args.push(src.as_os_str().to_os_string());
     let mut push = |items: Vec<String>| args.extend(items.into_iter().map(OsString::from));
-    // iba prvá video stopa a všetky zvukové; dátové stopy (timecode) vynechať
+    // only the first video stream and all audio streams; drop data streams (timecode)
     push(s(&["-map", "0:v:0", "-map", "0:a?", "-dn", "-map_metadata", "0"]));
     push(video_args(setup, quality, info.ten_bit()));
-    // hvc1: aby video prehral QuickTime a iPhone
+    // hvc1: so that QuickTime and the iPhone can play the video
     push(s(&["-tag:v", "hvc1"]));
     push(audio_args(&output_ext(src), &info.audio_codec));
-    // bez +faststart: zbytočne prepisuje celý súbor a na USB diskoch spôsobovalo zaseknutie
+    // no +faststart: it rewrites the whole file for nothing and caused stalls on USB drives
     push(s(&["-movflags", "+use_metadata_tags"]));
     args.push(tmp.as_os_str().to_os_string());
     args

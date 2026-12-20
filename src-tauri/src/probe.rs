@@ -1,4 +1,4 @@
-//! Analýza jedného videa cez ffprobe.
+//! Analysis of a single video via ffprobe.
 
 use crate::sys;
 use crate::tools::Tools;
@@ -18,7 +18,7 @@ pub struct VideoInfo {
 }
 
 impl VideoInfo {
-    /// Viac ako 8 bitov na kanál (10, 12, 14, 16) – kóduje sa do HEVC Main10.
+    /// More than 8 bits per channel (10, 12, 14, 16) – encoded as HEVC Main10.
     pub fn ten_bit(&self) -> bool {
         let p = self.pix_fmt.as_str();
         ["p10", "p12", "p14", "p16", "p010", "p012", "p016", "p210", "p212", "p216", "p410", "p412", "p416"]
@@ -26,7 +26,7 @@ impl VideoInfo {
             .any(|tag| p.contains(tag))
     }
 
-    /// Už je v HEVC alebo AV1 – neponúka sa.
+    /// Already HEVC or AV1 – not offered.
     pub fn already_small(&self) -> bool {
         self.codec == "hevc" || self.codec == "av1"
     }
@@ -56,7 +56,7 @@ fn number(v: &Value) -> Option<f64> {
 pub fn parse(json: &[u8]) -> Option<VideoInfo> {
     let root: Value = serde_json::from_slice(json).ok()?;
     let streams = root.get("streams")?.as_array()?;
-    // prvá video stopa, ktorá nie je obrázok obalu
+    // the first video stream that is not cover art
     let video = streams.iter().find(|s| {
         s["codec_type"] == "video" && s["disposition"]["attached_pic"].as_i64().unwrap_or(0) != 1
     })?;

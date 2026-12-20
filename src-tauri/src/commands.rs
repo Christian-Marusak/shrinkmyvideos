@@ -1,8 +1,10 @@
-//! Príkazy pre okno. Rozhranie samo nerobí žiadne súborové operácie – všetko ide cez jadro.
+//! Commands for the window. The interface never touches files itself – everything goes through the core.
 
 use crate::analyze::{analyze, AnalyzeStats, VideoItem};
 use crate::cache::{log_to_csv, Cache, LogRow};
-use crate::encoder::{default_parallel, detect, EncoderSetup, DEFAULT_QUALITY};
+use crate::encoder::{
+    default_parallel, detect_all, detect_scale_threads, EncoderKind, EncoderSetup, DEFAULT_QUALITY,
+};
 use crate::queue::{self, Event, JobSpec, QueueConfig};
 use crate::recovery::{recover, RecoveryAction, RecoveryKind};
 use crate::scanner;
@@ -18,7 +20,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[derive(Default)]
 pub struct Inner {
     tools: Mutex<Option<Tools>>,
-    setup: Mutex<Option<EncoderSetup>>,
+    /// encoders that passed the one-frame trial on this computer, recommended first
+    encoders: Mutex<Vec<EncoderKind>>,
+    scale_threads: AtomicBool,
     cache: Mutex<Option<Arc<Cache>>>,
     scan_cancel: AtomicBool,
     scanning: AtomicBool,
@@ -31,10 +35,18 @@ pub struct Inner {
 pub struct AppState(Arc<Inner>);
 
 #[derive(Serialize)]
-pub struct InitInfo {
+pub struct EncoderOption {
     /// hevc_nvenc | hevc_amf | hevc_qsv | libx265
-    encoder: EncoderSetup,
+    kind: EncoderKind,
+    gpu: bool,
+    /// how many videos this encoder handles at once on this computer
     parallel: usize,
+}
+
+#[derive(Serialize)]
+pub struct InitInfo {
+    /// working encoders, recommended first
+    encoders: Vec<EncoderOption>,
     quality: u32,
 }
 
@@ -72,34 +84,41 @@ fn err(code: &str, detail: impl Into<String>) -> CmdError {
     CmdError { code: code.to_string(), detail: detail.into() }
 }
 
-fn parallel_for(setup: &EncoderSetup) -> usize {
+fn parallel_for(kind: EncoderKind) -> usize {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    default_parallel(setup.kind, cores)
+    default_parallel(kind, cores)
 }
 
-/// Nájde ffmpeg, vyberie enkóder a otvorí pamäť analýzy.
+/// Finds ffmpeg, tries every encoder and opens the analysis cache.
 #[tauri::command]
 pub async fn init(app: AppHandle, state: State<'_, AppState>) -> Result<InitInfo, CmdError> {
     let st = state.inner().clone();
     let data_dir = app.path().app_local_data_dir().map_err(|e| err("data_dir", e.to_string()))?;
     tauri::async_runtime::spawn_blocking(move || {
         let tools = Tools::locate().map_err(|code| err(&code, ""))?;
-        let setup = detect(&tools);
-        let cache = Cache::open(&data_dir.join("zmensovac.sqlite")).ok().map(Arc::new);
+        let encoders = detect_all(&tools);
+        st.0.scale_threads.store(detect_scale_threads(&tools), Ordering::SeqCst);
+        let cache = Cache::open(&data_dir.join("shrinkmyvideos.sqlite")).ok().map(Arc::new);
         *st.0.tools.lock().unwrap() = Some(tools);
-        *st.0.setup.lock().unwrap() = Some(setup);
+        *st.0.encoders.lock().unwrap() = encoders.clone();
         *st.0.cache.lock().unwrap() = cache;
-        Ok(InitInfo { encoder: setup, parallel: parallel_for(&setup), quality: DEFAULT_QUALITY })
+        Ok(InitInfo {
+            encoders: encoders
+                .into_iter()
+                .map(|kind| EncoderOption { kind, gpu: kind.is_gpu(), parallel: parallel_for(kind) })
+                .collect(),
+            quality: DEFAULT_QUALITY,
+        })
     })
     .await
     .map_err(|e| err("internal", e.to_string()))?
 }
 
-/// Prehľadá priečinky, uprace zvyšky po prerušenom behu a analyzuje videá.
+/// Scans the folders, cleans up after an interrupted run and analyses the videos.
 #[tauri::command]
 pub async fn scan(app: AppHandle, state: State<'_, AppState>, roots: Vec<String>) -> Result<ScanReport, CmdError> {
     let st = state.inner().clone();
-    // počas kódovania sa nesmie upratovať – zmazali by sa rozpracované súbory
+    // no clean-up while encoding: it would delete the files being written
     if st.0.encoding.load(Ordering::SeqCst) {
         return Err(err("busy", ""));
     }
@@ -143,7 +162,7 @@ pub fn cancel_scan(state: State<'_, AppState>) {
     state.0.scan_cancel.store(true, Ordering::SeqCst);
 }
 
-/// Pre dočasné súbory treba na každom disku aspoň veľkosť najväčšieho videa × počet súbežných.
+/// Temporary files need, on every drive, at least the largest selected video × the number of parallel jobs.
 fn check_free_space(jobs: &[JobReq], parallel: usize) -> Result<(), CmdError> {
     let mut largest: HashMap<PathBuf, (u64, PathBuf)> = HashMap::new();
     for job in jobs {
@@ -167,9 +186,15 @@ fn check_free_space(jobs: &[JobReq], parallel: usize) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// Spustí kódovanie vybraných videí. Priebeh chodí ako udalosti `queue-event`.
+/// Starts encoding the selected videos with the chosen encoder (the recommended one when `encoder`
+/// is missing). Progress arrives as `queue-event` events.
 #[tauri::command]
-pub fn start(app: AppHandle, state: State<'_, AppState>, jobs: Vec<JobReq>) -> Result<(), CmdError> {
+pub fn start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    jobs: Vec<JobReq>,
+    encoder: Option<EncoderKind>,
+) -> Result<(), CmdError> {
     let st = state.inner().clone();
     if jobs.is_empty() {
         return Err(err("nothing_selected", ""));
@@ -178,8 +203,15 @@ pub fn start(app: AppHandle, state: State<'_, AppState>, jobs: Vec<JobReq>) -> R
         return Err(err("busy", ""));
     }
     let tools = st.0.tools.lock().unwrap().clone().ok_or_else(|| err("ffmpeg_missing", ""))?;
-    let setup = (*st.0.setup.lock().unwrap()).ok_or_else(|| err("ffmpeg_missing", ""))?;
-    let cfg = QueueConfig { parallel: parallel_for(&setup), quality: DEFAULT_QUALITY };
+    let available = st.0.encoders.lock().unwrap().clone();
+    let kind = match encoder {
+        // only encoders that passed the trial on this computer may be used
+        Some(kind) if available.contains(&kind) => kind,
+        Some(kind) => return Err(err("encoder_unavailable", kind.ffmpeg_name())),
+        None => *available.first().ok_or_else(|| err("ffmpeg_missing", ""))?,
+    };
+    let setup = EncoderSetup { kind, scale_threads: st.0.scale_threads.load(Ordering::SeqCst) };
+    let cfg = QueueConfig { parallel: parallel_for(kind), quality: DEFAULT_QUALITY };
     check_free_space(&jobs, cfg.parallel)?;
     if st.0.encoding.swap(true, Ordering::SeqCst) {
         return Err(err("busy", ""));
@@ -214,7 +246,7 @@ pub fn start(app: AppHandle, state: State<'_, AppState>, jobs: Vec<JobReq>) -> R
             }
             let _ = app.emit("queue-event", &event);
         };
-        // príznak "kóduje sa" sa musí zrušiť skôr, než okno dostane udalosť o konci
+        // the "encoding" flag must be cleared before the window hears that the run is over
         let finished = Mutex::new(None);
         queue::run(&tools, &setup, &cfg, &specs, &st.0.stop, &|event| match event {
             Event::Finished { .. } => *finished.lock().unwrap() = Some(event),
@@ -233,7 +265,7 @@ pub fn stop(state: State<'_, AppState>) {
     state.0.stop.store(true, Ordering::SeqCst);
 }
 
-/// Uloží záznam posledného behu ako CSV. Vracia počet riadkov.
+/// Saves the log of the last run as CSV. Returns the number of rows.
 #[tauri::command]
 pub fn export_log(state: State<'_, AppState>, path: String, header: String) -> Result<usize, CmdError> {
     let cache = state.0.cache.lock().unwrap().clone().ok_or_else(|| err("no_log", ""))?;

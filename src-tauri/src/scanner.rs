@@ -1,4 +1,4 @@
-//! Hľadanie videí v priečinkoch. Vynecháva systémové a cache priečinky.
+//! Finding videos in folders. Skips system and cache folders.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -7,9 +7,9 @@ use std::time::SystemTime;
 use walkdir::WalkDir;
 
 pub const VIDEO_EXT: [&str; 10] = ["mp4", "mov", "mts", "m2ts", "avi", "mkv", "m4v", "mpg", "mpeg", "wmv"];
-/// Rozpracované nové video: `názov.hevcpart.mov`
+/// New video in progress: `name.hevcpart.mov`
 pub const PART_TAG: &str = ".hevcpart";
-/// Originál odložený počas výmeny: `názov.hevcorig.mov`
+/// Original set aside during the swap: `name.hevcorig.mov`
 pub const ORIG_TAG: &str = ".hevcorig";
 
 const SYSTEM_DIRS: [&str; 5] =
@@ -34,11 +34,11 @@ pub struct FileEntry {
 #[derive(Default, Debug)]
 pub struct ScanResult {
     pub videos: Vec<FileEntry>,
-    /// nedokončené súbory z prerušeného behu
+    /// unfinished files from an interrupted run
     pub parts: Vec<PathBuf>,
-    /// odložené originály z prerušeného behu
+    /// set-aside originals from an interrupted run
     pub origs: Vec<PathBuf>,
-    /// všetky nájdené súbory (malými písmenami) – na zistenie, či už existuje kópia _HEVC
+    /// all files found (lowercased) – used to tell whether an _HEVC copy already exists
     pub all_lower: HashSet<String>,
 }
 
@@ -59,7 +59,7 @@ pub fn is_video_ext(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Prejde priečinky. `on_found` dostáva priebežný počet nájdených videí.
+/// Walks the folders. `on_found` receives the running count of videos found.
 pub fn scan(roots: &[PathBuf], cancel: &AtomicBool, on_found: &dyn Fn(usize)) -> ScanResult {
     let mut result = ScanResult::default();
     let mut seen: HashSet<PathBuf> = HashSet::new();

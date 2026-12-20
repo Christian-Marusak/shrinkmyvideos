@@ -1,4 +1,4 @@
-//! Nájdenie pribalených programov ffmpeg a ffprobe.
+//! Locating the bundled ffmpeg and ffprobe programs.
 
 use crate::sys;
 use std::path::{Path, PathBuf};
@@ -29,11 +29,11 @@ fn runs(program: &Path) -> bool {
 }
 
 impl Tools {
-    /// Poradie hľadania: premenná ZMENSOVAC_FFMPEG_DIR, priečinok aplikácie (sidecar),
-    /// jeho nadradený priečinok (testy), nakoniec systémová cesta PATH.
+    /// Search order: the SHRINKMYVIDEOS_FFMPEG_DIR variable, the application folder (sidecar),
+    /// its parent folder (tests), and finally the system PATH.
     pub fn locate() -> Result<Tools, String> {
         let mut dirs: Vec<PathBuf> = Vec::new();
-        if let Some(dir) = std::env::var_os("ZMENSOVAC_FFMPEG_DIR") {
+        if let Some(dir) = std::env::var_os("SHRINKMYVIDEOS_FFMPEG_DIR") {
             dirs.push(PathBuf::from(dir));
         }
         if let Ok(me) = std::env::current_exe() {

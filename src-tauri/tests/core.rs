@@ -1,5 +1,5 @@
-//! Testy jadra na videách generovaných cez ffmpeg.
-//! Najdôležitejšie pravidlo: žiadny test nesmie skončiť stratou originálu.
+//! Core tests on videos generated with ffmpeg.
+//! The most important rule: no test may end with the original being lost.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,22 +8,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime};
 use tempfile::TempDir;
-use zmensovac_lib::analyze::analyze;
-use zmensovac_lib::cache::Cache;
-use zmensovac_lib::encoder::{build_args, detect, EncoderSetup};
-use zmensovac_lib::finalize::{finalize, CrashPoint, Outcome, Plan};
-use zmensovac_lib::probe::{probe, VideoInfo};
-use zmensovac_lib::queue::{self, Event, JobSpec, QueueConfig, Summary};
-use zmensovac_lib::recovery::{recover, RecoveryKind};
-use zmensovac_lib::scanner::{self, ScanResult};
-use zmensovac_lib::sys;
-use zmensovac_lib::tools::Tools;
+use shrinkmyvideos_lib::analyze::analyze;
+use shrinkmyvideos_lib::cache::Cache;
+use shrinkmyvideos_lib::encoder::{build_args, detect, detect_all, EncoderSetup};
+use shrinkmyvideos_lib::finalize::{finalize, CrashPoint, Outcome, Plan};
+use shrinkmyvideos_lib::probe::{probe, VideoInfo};
+use shrinkmyvideos_lib::queue::{self, Event, JobSpec, QueueConfig, Summary};
+use shrinkmyvideos_lib::recovery::{recover, RecoveryKind};
+use shrinkmyvideos_lib::scanner::{self, ScanResult};
+use shrinkmyvideos_lib::sys;
+use shrinkmyvideos_lib::tools::Tools;
 
-// ---------------------------------------------------------------- pomôcky
+// ---------------------------------------------------------------- helpers
 
 fn tools() -> &'static Tools {
     static TOOLS: OnceLock<Tools> = OnceLock::new();
-    TOOLS.get_or_init(|| Tools::locate().expect("ffmpeg a ffprobe musia byt dostupne"))
+    TOOLS.get_or_init(|| Tools::locate().expect("ffmpeg and ffprobe must be available"))
 }
 
 fn setup() -> EncoderSetup {
@@ -31,7 +31,7 @@ fn setup() -> EncoderSetup {
     *SETUP.get_or_init(|| detect(tools()))
 }
 
-/// Grafická karta má obmedzený počet súbežných kódovaní – testy kódujú po jednom.
+/// A graphics card allows only a limited number of concurrent encodes – tests encode one at a time.
 fn encoder_lock() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -44,11 +44,11 @@ fn ffmpeg(args: &[&str], out: &Path) {
         .arg(out)
         .stdin(Stdio::null())
         .status()
-        .expect("ffmpeg sa nespustil");
-    assert!(status.success(), "generovanie testovacieho videa zlyhalo: {}", out.display());
+        .expect("ffmpeg did not start");
+    assert!(status.success(), "generating the test video failed: {}", out.display());
 }
 
-/// Obraz so šumom: v H.264 s vysokou kvalitou je veľký, takže HEVC je spoľahlivo menší.
+/// A noisy picture: it is large in high-quality H.264, so HEVC is reliably smaller.
 fn picture(size: &str, secs: u32) -> String {
     format!("testsrc2=s={size}:r=30:d={secs},noise=alls=12:allf=t")
 }
@@ -66,7 +66,7 @@ fn gen_h264(out: &Path, secs: u32) {
 }
 
 fn info_of(path: &Path) -> VideoInfo {
-    probe(tools(), path).unwrap_or_else(|| panic!("ffprobe neprecital {}", path.display()))
+    probe(tools(), path).unwrap_or_else(|| panic!("ffprobe could not read {}", path.display()))
 }
 
 fn no_cancel() -> AtomicBool {
@@ -90,7 +90,7 @@ fn run_jobs(jobs: &[JobSpec]) -> (Summary, Vec<Event>) {
     (summary, events.into_inner().unwrap())
 }
 
-/// (stav, kód) úlohy s daným poradím
+/// (status, code) of the job at the given index
 fn result_of(events: &[Event], job_id: usize) -> (String, String) {
     events
         .iter()
@@ -98,7 +98,7 @@ fn result_of(events: &[Event], job_id: usize) -> (String, String) {
             Event::JobFinished { id, status, code, .. } if *id == job_id => Some((status.clone(), code.clone())),
             _ => None,
         })
-        .expect("uloha nema vysledok")
+        .expect("the job has no result")
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -110,16 +110,16 @@ fn names(dir: &Path) -> Vec<String> {
 
 fn assert_no_leftovers(dir: &Path) {
     for name in names(dir) {
-        assert!(!name.contains(".hevcpart") && !name.contains(".hevcorig"), "ostal docasny subor: {name}");
+        assert!(!name.contains(".hevcpart") && !name.contains(".hevcorig"), "a temporary file was left behind: {name}");
     }
 }
 
 fn old_date(days_ago: u64) -> SystemTime {
-    // celé sekundy, aby porovnanie nezáviselo od presnosti súborového systému
+    // whole seconds, so the comparison does not depend on file system precision
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 - days_ago * 86_400)
 }
 
-// ---------------------------------------------------------------- skener a analýza
+// ---------------------------------------------------------------- scanner and analysis
 
 #[test]
 fn scanner_skips_system_and_cache_folders() {
@@ -177,10 +177,10 @@ fn analysis_marks_what_not_to_offer_and_uses_cache() {
     let roots = [dir.to_path_buf()];
     let found = scan_dir(dir);
     let (items, stats) = analyze(tools(), Some(&cache), &roots, &found, &no_cancel(), &|_, _| {});
-    // súbor "_HEVC" je už sám v zozname ako nečitateľný (testovacia náhrada), preto 7 položiek
+    // the "_HEVC" file is itself in the list as unreadable (a test stand-in), hence 7 items
     assert_eq!(items.len(), 7);
     assert_eq!(stats.from_cache, 0);
-    let by_name = |name: &str| items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("chyba {name}"));
+    let by_name = |name: &str| items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("missing {name}"));
 
     let normal = by_name("bezne.mp4");
     assert!(normal.offer && normal.checked && normal.note.is_none());
@@ -197,21 +197,21 @@ fn analysis_marks_what_not_to_offer_and_uses_cache() {
     assert!(!hevc.offer && hevc.note.as_deref() == Some("already_hevc"));
 
     let web = by_name("z internetu.mp4");
-    assert!(web.offer && !web.checked, "video s nizkym tokom sa ponukne, ale nie je zaskrtnute");
+    assert!(web.offer && !web.checked, "a low-bitrate video is offered but not checked");
     assert_eq!(web.note.as_deref(), Some("low_bitrate"));
 
     let prores = by_name("strih.mov");
     assert!(prores.offer && prores.ten_bit);
     assert_eq!(prores.warning.as_deref(), Some("prores"));
 
-    // druhý beh: všetko čitateľné ide z pamäte
+    // second run: everything readable comes from the cache
     let (again, stats) = analyze(tools(), Some(&cache), &roots, &found, &no_cancel(), &|_, _| {});
     assert_eq!(again.len(), 7);
     assert_eq!(stats.from_cache, 5);
-    assert_eq!(stats.probed, 2, "necitatelne subory sa nepamataju");
+    assert_eq!(stats.probed, 2, "unreadable files are not cached");
 }
 
-// ---------------------------------------------------------------- kódovanie a výmena
+// ---------------------------------------------------------------- encoding and swap
 
 #[test]
 fn keep_copy_creates_hevc_file_next_to_original() {
@@ -223,9 +223,9 @@ fn keep_copy_creates_hevc_file_next_to_original() {
     let (summary, events) = run_jobs(&[job(&src, false)]);
     assert_eq!(result_of(&events, 0).0, "ok");
     assert_eq!((summary.ok, summary.errors), (1, 0));
-    assert_eq!(summary.freed_bytes, 0, "original ostal, miesto sa neuvolnilo");
+    assert_eq!(summary.freed_bytes, 0, "the original stayed, no space was freed");
 
-    assert_eq!(fs::read(&src).unwrap(), before, "original sa nesmie zmenit");
+    assert_eq!(fs::read(&src).unwrap(), before, "the original must not change");
     let copy = tmp.path().join("P1000123_HEVC.mp4");
     let new = info_of(&copy);
     assert_eq!(new.codec, "hevc");
@@ -238,7 +238,7 @@ fn keep_copy_creates_hevc_file_next_to_original() {
 #[test]
 fn delete_original_keeps_name_dates_and_uncompressed_audio() {
     let tmp = TempDir::new().unwrap();
-    // diakritika, medzery, zátvorky, veľká prípona; MOV s nekomprimovaným zvukom ako z GH5
+    // diacritics, spaces, parentheses, uppercase extension; MOV with uncompressed audio as from a GH5
     let src = tmp.path().join("Počiatok klip č1 (2).MOV");
     ffmpeg(
         &["-f", "lavfi", "-i", &picture("1280x720", 3), "-f", "lavfi", "-i", &tone(3),
@@ -255,16 +255,16 @@ fn delete_original_keeps_name_dates_and_uncompressed_audio() {
     assert_eq!(result_of(&events, 0).0, "ok");
     assert_eq!(summary.ok, 1);
 
-    assert_eq!(names(tmp.path()), vec!["Počiatok klip č1 (2).MOV".to_string()], "ostat ma iba jeden subor s povodnym nazvom");
+    assert_eq!(names(tmp.path()), vec!["Počiatok klip č1 (2).MOV".to_string()], "only one file, with the original name, should remain");
     let new = info_of(&src);
     assert_eq!(new.codec, "hevc");
-    assert_eq!(new.audio_codec, "pcm_s16be", "zvuk v MOV sa kopiruje bez zmeny");
+    assert_eq!(new.audio_codec, "pcm_s16be", "audio in MOV is copied unchanged");
     assert!((new.duration - duration).abs() <= 1.5);
     let meta = fs::metadata(&src).unwrap();
     assert!(meta.len() < (in_bytes as f64 * 0.9) as u64);
-    assert_eq!(meta.modified().unwrap(), modified, "datum zmeny");
+    assert_eq!(meta.modified().unwrap(), modified, "modification date");
     #[cfg(windows)]
-    assert_eq!(meta.created().unwrap(), created, "datum vytvorenia");
+    assert_eq!(meta.created().unwrap(), created, "creation date");
     assert_eq!(summary.freed_bytes, in_bytes - meta.len());
 }
 
@@ -306,8 +306,8 @@ fn other_containers_go_to_mp4() {
     assert_eq!(result_of(&events, 1).0, "ok");
     assert_eq!(summary.ok, 2);
     assert_eq!(names(tmp.path()), vec!["00012.mp4".to_string(), "stare.mp4".to_string()]);
-    assert_eq!(info_of(&tmp.path().join("00012.mp4")).audio_codec, "ac3", "AC3 sa kopiruje");
-    assert_eq!(info_of(&tmp.path().join("stare.mp4")).audio_codec, "aac", "nekomprimovany zvuk ide v MP4 do AAC");
+    assert_eq!(info_of(&tmp.path().join("00012.mp4")).audio_codec, "ac3", "AC3 is copied");
+    assert_eq!(info_of(&tmp.path().join("stare.mp4")).audio_codec, "aac", "uncompressed audio becomes AAC in MP4");
 }
 
 #[test]
@@ -339,13 +339,13 @@ fn existing_target_is_never_overwritten() {
 fn video_that_would_not_shrink_keeps_original() {
     let tmp = TempDir::new().unwrap();
     let src = tmp.path().join("z internetu.mp4");
-    // už silno skomprimované video – prekódovaním by sa nezmenšilo
+    // an already heavily compressed video – re-encoding would not make it smaller
     ffmpeg(&["-f", "lavfi", "-i", &picture("1280x720", 4), "-c:v", "libx264", "-preset", "veryslow", "-b:v", "150k", "-pix_fmt", "yuv420p"], &src);
     let before = fs::read(&src).unwrap();
     let (summary, events) = run_jobs(&[job(&src, true)]);
     assert_eq!(result_of(&events, 0).0, "not_smaller");
     assert_eq!((summary.ok, summary.not_smaller), (0, 1));
-    assert_eq!(fs::read(&src).unwrap(), before, "original musi ostat nedotknuty");
+    assert_eq!(fs::read(&src).unwrap(), before, "the original must stay untouched");
     assert_eq!(names(tmp.path()), vec!["z internetu.mp4".to_string()]);
 }
 
@@ -354,19 +354,19 @@ fn corrupted_source_fails_and_original_stays() {
     let tmp = TempDir::new().unwrap();
     let src = tmp.path().join("poskodene.mp4");
     gen_h264(&src, 4);
-    // prepíšeme stred súboru (obrazové dáta); hlavička na konci ostáva čitateľná
+    // overwrite the middle of the file (picture data); the header at the end stays readable
     let mut bytes = fs::read(&src).unwrap();
     let (from, to) = (bytes.len() * 3 / 10, bytes.len() * 6 / 10);
     for (i, b) in bytes[from..to].iter_mut().enumerate() {
         *b = (i * 31 % 251) as u8;
     }
     fs::write(&src, &bytes).unwrap();
-    assert!(probe(tools(), &src).is_some(), "ffprobe subor este precita");
+    assert!(probe(tools(), &src).is_some(), "ffprobe can still read the file");
 
     let (summary, events) = run_jobs(&[job(&src, true)]);
     assert_eq!(result_of(&events, 0), ("error".to_string(), "ffmpeg_failed".to_string()));
     assert_eq!(summary.errors, 1);
-    assert_eq!(fs::read(&src).unwrap(), bytes, "original musi ostat nedotknuty");
+    assert_eq!(fs::read(&src).unwrap(), bytes, "the original must stay untouched");
     assert_eq!(names(tmp.path()), vec!["poskodene.mp4".to_string()]);
 }
 
@@ -384,7 +384,7 @@ fn unreadable_file_is_reported_and_untouched() {
 #[test]
 fn long_paths_and_mac_style_names_work() {
     let tmp = TempDir::new().unwrap();
-    // cesta dlhšia ako 260 znakov
+    // a path longer than 260 characters
     let mut dir = tmp.path().to_path_buf();
     for i in 0..10 {
         dir = dir.join(format!("priecinok s dlhym nazvom {i:02} xxxxxxxx"));
@@ -394,15 +394,15 @@ fn long_paths_and_mac_style_names_work() {
     assert!(long.to_string_lossy().len() > 300);
     gen_h264(&tmp.path().join("zdroj.mp4"), 2);
     fs::copy(tmp.path().join("zdroj.mp4"), &long).unwrap();
-    // názov z Macu: diakritika rozložená na písmeno a samostatný znak (NFD)
+    // a name from a Mac: diacritics decomposed into a letter and a separate combining mark (NFD)
     let nfd = tmp.path().join("Poc\u{030C}iatok c\u{030C}1.mp4");
     fs::rename(tmp.path().join("zdroj.mp4"), &nfd).unwrap();
 
     let found = scan_dir(tmp.path());
     assert_eq!(found.videos.len(), 2);
     let (summary, events) = run_jobs(&[job(&long, true), job(&nfd, true)]);
-    assert_eq!(result_of(&events, 0).0, "ok", "dlha cesta");
-    assert_eq!(result_of(&events, 1).0, "ok", "nazov z Macu");
+    assert_eq!(result_of(&events, 0).0, "ok", "long path");
+    assert_eq!(result_of(&events, 1).0, "ok", "name from a Mac");
     assert_eq!(summary.ok, 2);
     assert_eq!(info_of(&long).codec, "hevc");
     assert_eq!(info_of(&nfd).codec, "hevc");
@@ -410,7 +410,7 @@ fn long_paths_and_mac_style_names_work() {
     assert_no_leftovers(tmp.path());
 }
 
-// ---------------------------------------------------------------- prerušenie a obnova
+// ---------------------------------------------------------------- interruption and recovery
 
 #[test]
 fn stopping_mid_encode_leaves_original_and_no_partial_file() {
@@ -430,7 +430,7 @@ fn stopping_mid_encode_leaves_original_and_no_partial_file() {
     let saw_partial = AtomicBool::new(false);
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            // počkať, kým ffmpeg naozaj zapisuje, potom zastaviť
+            // wait until ffmpeg is really writing, then stop
             for _ in 0..600 {
                 if fs::metadata(&part).map(|m| m.len() > 0).unwrap_or(false) {
                     saw_partial.store(true, Ordering::SeqCst);
@@ -445,16 +445,16 @@ fn stopping_mid_encode_leaves_original_and_no_partial_file() {
         });
     });
     let events = events.into_inner().unwrap();
-    assert!(saw_partial.load(Ordering::SeqCst), "kodovanie sa malo stihnut rozbehnut");
+    assert!(saw_partial.load(Ordering::SeqCst), "encoding should have had time to start");
     assert_eq!(result_of(&events, 0).0, "cancelled");
-    assert_eq!(result_of(&events, 1).0, "cancelled", "cakajuce video sa uz nespusti");
+    assert_eq!(result_of(&events, 1).0, "cancelled", "the waiting video is never started");
     let meta = fs::metadata(&src).unwrap();
-    assert_eq!((meta.len(), meta.modified().unwrap()), (len, modified), "original musi ostat nedotknuty");
+    assert_eq!((meta.len(), meta.modified().unwrap()), (len, modified), "the original must stay untouched");
     assert_eq!(info_of(&src).codec, "h264");
     assert_no_leftovers(tmp.path());
 }
 
-/// Zakóduje `src` do dočasného súboru tak, ako to robí rad úloh, ale bez výmeny.
+/// Encodes `src` into the temporary file the same way the job queue does, but without the swap.
 fn encode_to_partial(plan: &Plan) -> VideoInfo {
     let _guard = encoder_lock();
     let info = info_of(&plan.src);
@@ -477,17 +477,17 @@ fn crash_after_original_was_set_aside_is_recovered() {
     let plan = Plan::new(&src, true);
     let info = encode_to_partial(&plan);
 
-    // "pád" medzi odložením originálu a presunom nového videa
+    // "crash" between setting the original aside and moving the new video
     let outcome = finalize(tools(), &plan, &info, true, "", Some(CrashPoint::AfterBackupRename));
     assert!(matches!(outcome, Outcome::Error { code: "simulated_crash", .. }));
     assert_eq!(names(tmp.path()), vec!["P1000500.hevcorig.MOV".to_string(), "P1000500.hevcpart.MOV".to_string()]);
 
-    // ďalšie spustenie: originál sa vráti, nedokončený súbor sa zmaže
+    // next launch: the original is restored, the unfinished file is deleted
     let actions = recover(&scan_dir(tmp.path()));
     let kinds: Vec<RecoveryKind> = actions.iter().map(|a| a.kind).collect();
     assert!(kinds.contains(&RecoveryKind::RestoredOriginal) && kinds.contains(&RecoveryKind::DeletedPartial));
     assert_eq!(names(tmp.path()), vec!["P1000500.MOV".to_string()]);
-    assert_eq!(fs::read(&src).unwrap(), before, "vrateny original je bez zmeny");
+    assert_eq!(fs::read(&src).unwrap(), before, "the restored original is unchanged");
 }
 
 #[test]
@@ -499,20 +499,20 @@ fn crash_before_original_was_deleted_deletes_nothing() {
     let plan = Plan::new(&src, true);
     let info = encode_to_partial(&plan);
 
-    // "pád" po presune nového videa, pred zmazaním odloženého originálu
+    // "crash" after moving the new video, before deleting the set-aside original
     let outcome = finalize(tools(), &plan, &info, true, "", Some(CrashPoint::AfterMove));
     assert!(matches!(outcome, Outcome::Error { code: "simulated_crash", .. }));
     let both = vec!["P1000501.MOV".to_string(), "P1000501.hevcorig.MOV".to_string()];
     assert_eq!(names(tmp.path()), both);
 
-    // ďalšie spustenie: oba súbory existujú -> iba upozornenie, nič sa nemaže
+    // next launch: both files exist -> only a notice, nothing is deleted
     let actions = recover(&scan_dir(tmp.path()));
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].kind, RecoveryKind::LeftoverOriginal);
     assert_eq!(names(tmp.path()), both);
-    assert_eq!(fs::read(tmp.path().join("P1000501.hevcorig.MOV")).unwrap(), before, "odlozeny original je bez zmeny");
+    assert_eq!(fs::read(tmp.path().join("P1000501.hevcorig.MOV")).unwrap(), before, "the set-aside original is unchanged");
     assert_eq!(info_of(&src).codec, "hevc");
-    // odložený originál sa neponúka ako video na prekódovanie
+    // the set-aside original is not offered as a video to re-encode
     assert_eq!(scan_dir(tmp.path()).videos.len(), 1);
 }
 
@@ -543,27 +543,52 @@ fn failed_check_never_touches_original() {
     let plan = Plan::new(&src, true);
     let mut info = info_of(&src);
 
-    // nové video je kratšie, než má byť (dĺžka nesedí o viac ako 1,5 s)
+    // the new video is shorter than it should be (duration is off by more than 1.5 s)
     encode_to_partial(&plan);
     info.duration += 10.0;
     let outcome = finalize(tools(), &plan, &info, true, "", None);
     assert!(matches!(outcome, Outcome::Error { code: "verify_failed", .. }));
     assert_eq!(names(tmp.path()), vec!["klip.mp4".to_string()]);
 
-    // ffmpeg skončil chybou, hoci súbor vznikol
+    // ffmpeg exited with an error even though the file was created
     encode_to_partial(&plan);
     let info = info_of(&src);
-    let outcome = finalize(tools(), &plan, &info, false, "chyba citania", None);
-    assert_eq!(outcome, Outcome::Error { code: "ffmpeg_failed", detail: "chyba citania".to_string() });
+    let outcome = finalize(tools(), &plan, &info, false, "read error", None);
+    assert_eq!(outcome, Outcome::Error { code: "ffmpeg_failed", detail: "read error".to_string() });
     assert_eq!(names(tmp.path()), vec!["klip.mp4".to_string()]);
 
-    // nové video nie je v HEVC
+    // the new video is not HEVC
     fs::copy(&src, &plan.tmp).unwrap();
     let outcome = finalize(tools(), &plan, &info, true, "", None);
     assert!(matches!(outcome, Outcome::Error { code: "verify_failed", .. }));
     assert_eq!(names(tmp.path()), vec!["klip.mp4".to_string()]);
-    assert_eq!(fs::read(&src).unwrap(), before, "original musi ostat nedotknuty");
+    assert_eq!(fs::read(&src).unwrap(), before, "the original must stay untouched");
 }
 
 #[allow(dead_code)]
 fn unused(_: PathBuf) {}
+
+/// Every offered encoder really encodes a frame; the list is never empty, has no duplicates
+/// and starts with the default encoder.
+#[test]
+fn offered_encoders_work_and_default_is_first() {
+    let all = detect_all(tools());
+    assert!(!all.is_empty(), "at least one encoder must be offered");
+    assert_eq!(all[0], setup().kind, "the recommended encoder must come first");
+    for (i, kind) in all.iter().enumerate() {
+        assert!(!all[..i].contains(kind), "an encoder must not be offered twice");
+    }
+    // each offered encoder must produce a valid HEVC file
+    let dir = tempfile::tempdir().unwrap();
+    for kind in &all {
+        let out = dir.path().join(format!("{}.mp4", kind.ffmpeg_name()));
+        let status = sys::command(&tools().ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=1"])
+            .args(["-c:v", kind.ffmpeg_name(), "-pix_fmt", "yuv420p", "-y"])
+            .arg(&out)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{} was offered but failed to encode", kind.ffmpeg_name());
+        assert_eq!(probe(tools(), &out).unwrap().codec, "hevc");
+    }
+}

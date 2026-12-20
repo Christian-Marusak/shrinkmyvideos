@@ -1,4 +1,4 @@
-//! Zmenšovač – jadro. Moduly okrem `commands` nezávisia od Tauri a dajú sa testovať samostatne.
+//! ShrinkMyVideos – core. All modules except `commands` are independent of Tauri and can be tested on their own.
 
 pub mod analyze;
 pub mod cache;
@@ -25,5 +25,5 @@ pub fn run() {
             commands::export_log,
         ])
         .run(tauri::generate_context!())
-        .expect("aplikaciu sa nepodarilo spustit");
+        .expect("failed to start the application");
 }

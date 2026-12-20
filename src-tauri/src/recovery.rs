@@ -1,8 +1,8 @@
-//! Obnova po prerušenom behu (výpadok prúdu, odpojený disk, zatvorená aplikácia).
+//! Recovery after an interrupted run (power cut, disconnected disk, application closed).
 //!
-//! - `.hevcpart` = nedokončené nové video → zmazať
-//! - `.hevcorig` a súbor s pôvodným názvom chýba → vrátiť originál
-//! - `.hevcorig` a súbor s pôvodným názvom existuje → iba nahlásiť, nič nemazať
+//! - `.hevcpart` = unfinished new video → delete it
+//! - `.hevcorig` and the file with the original name is missing → restore the original
+//! - `.hevcorig` and the file with the original name exists → only report it, delete nothing
 
 use crate::scanner::{ScanResult, ORIG_TAG};
 use serde::Serialize;
@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecoveryKind {
-    /// originál vrátený na pôvodné miesto
+    /// original restored to its original location
     RestoredOriginal,
-    /// nedokončený súbor zmazaný
+    /// unfinished file deleted
     DeletedPartial,
-    /// ostal odložený originál aj súbor s pôvodným názvom – rozhodne používateľ
+    /// both the set-aside original and the file with the original name remain – the user decides
     LeftoverOriginal,
-    /// obnova sa nepodarila (napr. disk iba na čítanie)
+    /// recovery failed (e.g. read-only disk)
     Failed,
 }
 
@@ -28,12 +28,12 @@ pub struct RecoveryAction {
     pub path: String,
 }
 
-/// Cesta, na ktorej má ležať originál odloženého súboru (`a.hevcorig.mov` → `a.mov`).
+/// The path where the original of a set-aside file belongs (`a.hevcorig.mov` → `a.mov`).
 pub fn original_path_of(backup: &Path) -> Option<PathBuf> {
     let name = backup.file_name()?.to_str()?;
     let lower = name.to_lowercase();
     let at = lower.find(ORIG_TAG)?;
-    // značka je ASCII, takže pozícia v malých písmenách sedí len vtedy, keď sa dĺžka nezmenila
+    // the tag is ASCII, so the position in the lowercased name is valid only if the length did not change
     if lower.len() != name.len() {
         return None;
     }
