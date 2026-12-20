@@ -497,6 +497,42 @@ fn stopping_mid_encode_leaves_original_and_no_partial_file() {
     assert_no_leftovers(tmp.path());
 }
 
+/// Closing the application while encoding: the queue is asked to stop and has cleaned up
+/// by the time `stop_and_wait` returns.
+#[test]
+fn quitting_mid_encode_waits_for_the_partial_file_to_be_deleted() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("dlhé video.mp4");
+    ffmpeg(&["-f", "lavfi", "-i", &picture("1920x1080", 40), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"], &src);
+    let len = fs::metadata(&src).unwrap().len();
+    let jobs = [job(&src, true)];
+
+    let _guard = encoder_lock();
+    let stop = AtomicBool::new(false);
+    let busy = AtomicBool::new(true);
+    let part = tmp.path().join("dlhé video.hevcpart.mp4");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            queue::run(tools(), &setup(), &QueueConfig { parallel: 1, quality: 23 }, &jobs, &stop, &|_| {});
+            busy.store(false, Ordering::SeqCst);
+        });
+        let mut saw_partial = false;
+        for _ in 0..600 {
+            if fs::metadata(&part).map(|m| m.len() > 0).unwrap_or(false) {
+                saw_partial = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(saw_partial, "encoding should have had time to start");
+        assert!(queue::stop_and_wait(&stop, &busy, Duration::from_secs(10)), "the queue must stop in time");
+        // checked right here, before the queue thread is joined: this is the moment the application exits
+        assert_no_leftovers(tmp.path());
+    });
+    assert_eq!(fs::metadata(&src).unwrap().len(), len, "the original must stay untouched");
+    assert_eq!(info_of(&src).codec, "h264");
+}
+
 /// Encodes `src` into the temporary file the same way the job queue does, but without the swap.
 fn encode_to_partial(plan: &Plan) -> VideoInfo {
     let _guard = encoder_lock();

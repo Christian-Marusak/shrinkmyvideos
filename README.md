@@ -41,7 +41,7 @@ without losing data.
 
 ## Development
 
-Requirements: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) and ffmpeg. On Windows also
+Requirements: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 20.19+ or 22.12+ and ffmpeg. On Windows also
 Microsoft C++ Build Tools (`winget install Gyan.FFmpeg` for ffmpeg); on macOS the Xcode Command Line
 Tools (`xcode-select --install`) and `brew install ffmpeg`.
 
@@ -115,7 +115,7 @@ skúšaj na kópiách videí.
 
 ### Vývoj
 
-Potrebné: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) a ffmpeg. Na Windowse navyše
+Potrebné: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 20.19+ alebo 22.12+ a ffmpeg. Na Windowse navyše
 Microsoft C++ Build Tools (ffmpeg cez `winget install Gyan.FFmpeg`); na macOS Xcode Command Line Tools
 (`xcode-select --install`) a `brew install ffmpeg`.
 

@@ -389,9 +389,37 @@ pub fn run(
     summary
 }
 
+/// Asks a running queue to stop and waits until it has ended its ffmpeg processes and deleted the
+/// unfinished files. `busy` is the flag the caller holds while `run` is working.
+/// Returns `false` if the queue was still busy after `timeout`.
+pub fn stop_and_wait(stop: &AtomicBool, busy: &AtomicBool, timeout: Duration) -> bool {
+    if !busy.load(Ordering::SeqCst) {
+        return true;
+    }
+    stop.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + timeout;
+    while busy.load(Ordering::SeqCst) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_and_wait_returns_at_once_when_idle() {
+        let (stop, busy) = (AtomicBool::new(false), AtomicBool::new(false));
+        assert!(stop_and_wait(&stop, &busy, Duration::from_secs(5)));
+        assert!(!stop.load(Ordering::SeqCst), "an idle queue is not asked to stop");
+        busy.store(true, Ordering::SeqCst);
+        assert!(!stop_and_wait(&stop, &busy, Duration::from_millis(50)));
+        assert!(stop.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn progress_lines() {

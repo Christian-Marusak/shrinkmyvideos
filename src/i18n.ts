@@ -223,7 +223,7 @@ const en: Dict = {
   cKeepNote: "new videos will sit next to them as name_HEVC",
   deleteTitle: "Originals will be permanently deleted: {n}",
   deleteText:
-    "An original is deleted only after the new video passes its check. Deletion bypasses the Recycle Bin and cannot be undone.",
+    "An original is deleted only after the new video passes its check. Deletion bypasses the Recycle Bin (Trash on a Mac) and cannot be undone.",
   deleteAgree: "I understand, the originals will be permanently deleted",
   startButton: "Start encoding",
 
