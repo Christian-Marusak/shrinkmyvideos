@@ -90,19 +90,34 @@ export default function ListStep({ report, checked, del, setChecked, setDel, sel
     return next;
   };
 
+  // what happens to the originals: derived from the per-video ticks, so the switch and the column never disagree
+  const delCount = selected.filter((i) => del.has(i.path)).length;
+  const mode: "keep" | "replace" | "mixed" =
+    delCount === 0 ? "keep" : delCount === selected.length ? "replace" : "mixed";
+
   const setAll = (on: boolean) => {
     const next = new Set(checked);
+    const nextDel = new Set(del);
     for (const i of offered) {
-      if (on) next.add(i.path);
-      else next.delete(i.path);
+      if (on) {
+        next.add(i.path);
+        // in "replace" mode newly selected videos follow the switch
+        if (mode === "replace") nextDel.add(i.path);
+      } else next.delete(i.path);
     }
     setChecked(next);
+    if (on && mode === "replace") setDel(nextDel);
   };
 
-  const setDeleteAll = (on: boolean) => {
+  const setOne = (path: string, on: boolean) => {
+    setChecked(toggle(checked, path, on));
+    if (on && mode === "replace") setDel(toggle(del, path, true));
+  };
+
+  const setMode = (replace: boolean) => {
     const next = new Set(del);
     for (const i of selected) {
-      if (on) next.add(i.path);
+      if (replace) next.add(i.path);
       else next.delete(i.path);
     }
     setDel(next);
@@ -177,12 +192,32 @@ export default function ListStep({ report, checked, del, setChecked, setDel, sel
           {t("selectNone")}
         </button>
         <span className="spacer" />
-        <button onClick={() => setDeleteAll(true)} disabled={selected.length === 0}>
-          {t("deleteAll")}
-        </button>
-        <button onClick={() => setDeleteAll(false)} disabled={selected.length === 0}>
-          {t("keepAll")}
-        </button>
+        <span className={`mode-hint ${mode === "keep" ? "" : "danger"}`}>
+          {mode === "keep"
+            ? t("modeKeepHint")
+            : mode === "replace"
+              ? t("modeReplaceHint")
+              : t("modeMixedHint", { n: fmtNum(delCount) })}
+        </span>
+        <div className="segmented" role="group" aria-label={t("modeLabel")}>
+          <span className="seg-label">{t("modeLabel")}</span>
+          <button
+            className={mode === "keep" ? "on" : ""}
+            aria-pressed={mode === "keep"}
+            disabled={selected.length === 0}
+            onClick={() => setMode(false)}
+          >
+            {t("modeKeep")}
+          </button>
+          <button
+            className={mode === "replace" ? "on danger" : ""}
+            aria-pressed={mode === "replace"}
+            disabled={selected.length === 0}
+            onClick={() => setMode(true)}
+          >
+            {t("modeReplace")}
+          </button>
+        </div>
       </div>
 
       <div className="table">
@@ -215,7 +250,7 @@ export default function ListStep({ report, checked, del, setChecked, setDel, sel
                       type="checkbox"
                       disabled={!item.offer}
                       checked={isChecked}
-                      onChange={(e) => setChecked(toggle(checked, item.path, e.target.checked))}
+                      onChange={(e) => setOne(item.path, e.target.checked)}
                       aria-label={item.name}
                     />
                   </span>

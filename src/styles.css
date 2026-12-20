@@ -545,6 +545,50 @@ input[type="checkbox"].danger {
   padding: 0 18px 10px;
 }
 
+.mode-hint {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  max-width: 460px;
+}
+
+.mode-hint.danger {
+  color: var(--danger);
+}
+
+.segmented {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.segmented .seg-label {
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.segmented button {
+  border: none;
+  border-radius: 7px;
+  padding: 5px 14px;
+  background: none;
+  font-weight: 600;
+}
+
+.segmented button.on {
+  background: var(--accent);
+  color: #fff;
+}
+
+.segmented button.on.danger {
+  background: var(--danger);
+}
+
 .table {
   flex: 1;
   display: flex;
