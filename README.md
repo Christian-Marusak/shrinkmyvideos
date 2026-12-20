@@ -1,5 +1,74 @@
 # Zmenšovač
 
+**English** · [Slovensky](#slovensky)
+
+A desktop app for Windows and macOS that finds videos in a folder you choose, re-encodes them to
+H.265 (HEVC) on your graphics card and safely replaces the originals with smaller files. Everything
+runs locally; your videos never leave your computer.
+
+"Zmenšovač" is Slovak for "shrinker". It is a working title.
+
+**Status: in development (Phase 1).** Windows only for now, verified with NVIDIA NVENC. This is not a
+finished product yet – try it on copies of your videos.
+
+The full specification is in [SPEC.md](SPEC.md) (in Slovak). The logic is based on a field-tested
+script, [prekoduj-videa.ps1](prekoduj-videa.ps1), which shrank 808 videos from 1.21 TB to 154 GB
+without losing data.
+
+## How it protects your originals
+
+- The new video is written to a temporary file, `name.hevcpart.mov`.
+- An original is deleted only after the new video passes every check: ffmpeg finished without an
+  error, the new file is readable, it is HEVC, its length matches (at most 1.5 s difference) and it
+  is at least 10 % smaller.
+- The swap: the original is set aside as `name.hevcorig.mov`, the new video gets the original name
+  and dates, and only then is the set-aside original deleted.
+- After an interruption (power cut, unplugged drive), the next scan deletes unfinished files and
+  puts set-aside originals back.
+- By default nothing is deleted: the new video is saved next to the original as `name_HEVC.mov`.
+
+## Encoding rules
+
+- Encoder is picked automatically: NVIDIA NVENC, AMD AMF, Intel Quick Sync, otherwise the processor
+  (x265).
+- 10-bit sources stay 10-bit (HEVC Main10), 8-bit sources go to Main.
+- `.mov` stays `.mov` with audio untouched, `.mp4` stays `.mp4`, other containers go to `.mp4`.
+- Videos that are already HEVC or AV1 are not offered. Videos with a low bitrate are offered but not
+  pre-selected, because they usually do not shrink.
+- System and cache folders are skipped (Recycle Bin, Premiere previews and media cache, macOS `._*`
+  files).
+
+## Development
+
+Requirements: [Rust](https://rustup.rs), [Node.js](https://nodejs.org), Microsoft C++ Build Tools on
+Windows, and ffmpeg installed (`winget install Gyan.FFmpeg`).
+
+```powershell
+npm install
+.\scripts\fetch-ffmpeg.ps1     # copies ffmpeg and ffprobe into src-tauri/binaries
+npm run tauri dev              # runs the app
+```
+
+Core tests (they generate their own test videos):
+
+```powershell
+cd src-tauri
+cargo test
+```
+
+Built with Tauri 2, a Rust core, a React + TypeScript interface, ffmpeg and ffprobe as sidecars, and
+SQLite for the analysis cache. The interface is available in Slovak and English and follows the
+system language.
+
+## License
+
+[GPL-3.0-or-later](LICENSE). The app runs ffmpeg as a separate program; ffmpeg has its own license
+(builds that include x265 are GPL).
+
+---
+
+## Slovensky
+
 Aplikácia pre Windows a macOS, ktorá nájde videá v zvolenom priečinku, prekóduje ich do H.265 (HEVC)
 pomocou grafickej karty a bezpečne nahradí originály menšími súbormi. Všetko beží lokálne, videá
 neopúšťajú počítač.
@@ -8,9 +77,9 @@ neopúšťajú počítač.
 skúšaj na kópiách videí.
 
 Úplná špecifikácia je v [SPEC.md](SPEC.md). Logika vychádza z overeného skriptu
-[prekoduj-videa.ps1](prekoduj-videa.ps1).
+[prekoduj-videa.ps1](prekoduj-videa.ps1), ktorý zmenšil 808 videí z 1,21 TB na 154 GB bez straty dát.
 
-## Ako to chráni originály
+### Ako to chráni originály
 
 - Nové video sa zapisuje do dočasného súboru `názov.hevcpart.mov`.
 - Originál sa zmaže až po kontrole: ffmpeg skončil bez chyby, nový súbor sa dá prečítať, je v HEVC,
@@ -19,11 +88,21 @@ skúšaj na kópiách videí.
   až potom sa odložený originál zmaže.
 - Po prerušení (výpadok prúdu, odpojený disk) sa pri ďalšom hľadaní nedokončené súbory zmažú
   a odložené originály vrátia.
+- Predvolene sa nič nemaže: nové video sa uloží vedľa originálu ako `názov_HEVC.mov`.
 
-## Vývoj
+### Pravidlá kódovania
 
-Potrebné: [Rust](https://rustup.rs), [Node.js](https://nodejs.org), na Windowse Microsoft C++ Build Tools
-a nainštalovaný ffmpeg (`winget install Gyan.FFmpeg`).
+- Enkóder sa vyberie sám: NVIDIA NVENC, AMD AMF, Intel Quick Sync, inak procesor (x265).
+- 10-bitové zdroje ostávajú 10-bitové (HEVC Main10), 8-bitové idú do Main.
+- `.mov` ostáva `.mov` so zvukom bez zmeny, `.mp4` ostáva `.mp4`, ostatné idú do `.mp4`.
+- Videá, ktoré už sú v HEVC alebo AV1, sa neponúkajú. Videá s nízkym dátovým tokom sa ponúknu, ale
+  nie sú zaškrtnuté, lebo sa zvyčajne nezmenšia.
+- Systémové a cache priečinky sa vynechávajú (Kôš, náhľady a cache Premiere, súbory `._*` z Macu).
+
+### Vývoj
+
+Potrebné: [Rust](https://rustup.rs), [Node.js](https://nodejs.org), na Windowse Microsoft C++ Build
+Tools a nainštalovaný ffmpeg (`winget install Gyan.FFmpeg`).
 
 ```powershell
 npm install
@@ -39,9 +118,9 @@ cargo test
 ```
 
 Technológie: Tauri 2, jadro v Ruste, rozhranie v React + TypeScript, ffmpeg a ffprobe ako sidecar,
-pamäť analýzy v SQLite.
+pamäť analýzy v SQLite. Rozhranie je v slovenčine a angličtine podľa jazyka systému.
 
-## Licencia
+### Licencia
 
 [GPL-3.0-or-later](LICENSE). Aplikácia spúšťa ffmpeg ako samostatný program; ffmpeg má vlastnú licenciu
 (zostava s x265 je pod GPL).
