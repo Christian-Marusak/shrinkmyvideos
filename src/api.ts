@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type EncoderKind = "hevc_nvenc" | "hevc_amf" | "hevc_qsv" | "libx265";
+export type EncoderKind = "hevc_videotoolbox" | "hevc_nvenc" | "hevc_amf" | "hevc_qsv" | "libx265";
 
 export interface EncoderOption {
   kind: EncoderKind;

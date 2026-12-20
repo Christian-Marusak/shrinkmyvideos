@@ -16,6 +16,9 @@ pub enum EncoderKind {
     Amf,
     #[serde(rename = "hevc_qsv")]
     Qsv,
+    /// Apple VideoToolbox (macOS)
+    #[serde(rename = "hevc_videotoolbox")]
+    VideoToolbox,
     #[serde(rename = "libx265")]
     X265,
 }
@@ -26,6 +29,7 @@ impl EncoderKind {
             EncoderKind::Nvenc => "hevc_nvenc",
             EncoderKind::Amf => "hevc_amf",
             EncoderKind::Qsv => "hevc_qsv",
+            EncoderKind::VideoToolbox => "hevc_videotoolbox",
             EncoderKind::X265 => "libx265",
         }
     }
@@ -44,6 +48,12 @@ pub struct EncoderSetup {
 
 pub const DEFAULT_QUALITY: u32 = 23;
 
+/// VideoToolbox quality (`-q:v`, 1–100, higher is better) for our quality number (lower is better).
+/// The default 23 gives 62. Constant quality works on Apple Silicon only.
+pub fn videotoolbox_quality(quality: u32) -> u32 {
+    108u32.saturating_sub(quality * 2).clamp(30, 90)
+}
+
 fn trial(tools: &Tools, extra: &[&str]) -> bool {
     sys::command(&tools.ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "quiet", "-f", "lavfi", "-i", "color=black:s=256x256:d=0.1"])
@@ -59,9 +69,19 @@ fn trial(tools: &Tools, extra: &[&str]) -> bool {
 /// Every encoder that actually works on this computer (checked by encoding a single frame),
 /// recommended first: graphics cards, then the processor.
 pub fn detect_all(tools: &Tools) -> Vec<EncoderKind> {
-    let mut found: Vec<EncoderKind> = [EncoderKind::Nvenc, EncoderKind::Amf, EncoderKind::Qsv, EncoderKind::X265]
+    let candidates =
+        [EncoderKind::VideoToolbox, EncoderKind::Nvenc, EncoderKind::Amf, EncoderKind::Qsv, EncoderKind::X265];
+    let mut found: Vec<EncoderKind> = candidates
         .into_iter()
-        .filter(|k| trial(tools, &["-c:v", k.ffmpeg_name()]))
+        .filter(|k| match k {
+            // tried with the quality setting we really use: on Intel Macs the hardware encoder
+            // has no constant quality, so it is not offered there
+            EncoderKind::VideoToolbox => {
+                cfg!(target_os = "macos")
+                    && trial(tools, &["-c:v", k.ffmpeg_name(), "-q:v", "62", "-allow_sw", "0", "-pix_fmt", "nv12"])
+            }
+            _ => trial(tools, &["-c:v", k.ffmpeg_name()]),
+        })
         .collect();
     if found.is_empty() {
         found.push(EncoderKind::X265);
@@ -107,6 +127,10 @@ pub fn video_args(setup: &EncoderSetup, quality: u32, ten_bit: bool) -> Vec<Stri
             gpu_fmt,
         ),
         EncoderKind::Qsv => (s(&["-c:v", "hevc_qsv", "-preset", "slower", "-global_quality", &q]), gpu_fmt),
+        EncoderKind::VideoToolbox => (
+            s(&["-c:v", "hevc_videotoolbox", "-q:v", &videotoolbox_quality(quality).to_string(), "-allow_sw", "0"]),
+            gpu_fmt,
+        ),
         EncoderKind::X265 => (
             s(&["-c:v", "libx265", "-preset", "medium", "-crf", &quality.saturating_sub(1).to_string(),
                 "-x265-params", "log-level=error"]),
@@ -200,6 +224,20 @@ mod tests {
         let args = video_args(&setup, 23, true).join(" ");
         assert!(args.contains("-crf 22"));
         assert!(args.contains("format=yuv420p10le"));
+    }
+
+    #[test]
+    fn videotoolbox_uses_constant_quality() {
+        let setup = EncoderSetup { kind: EncoderKind::VideoToolbox, scale_threads: true };
+        let args = video_args(&setup, 23, true).join(" ");
+        assert_eq!(
+            args,
+            "-c:v hevc_videotoolbox -q:v 62 -allow_sw 0 -vf scale=threads=0,format=p010le -profile:v main10"
+        );
+        assert!(video_args(&setup, 23, false).join(" ").ends_with("format=nv12 -profile:v main"));
+        // a lower number means better quality in both scales
+        assert!(videotoolbox_quality(18) > videotoolbox_quality(28));
+        assert_eq!(default_parallel(EncoderKind::VideoToolbox, 8), 2);
     }
 
     #[test]

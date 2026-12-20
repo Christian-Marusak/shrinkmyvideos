@@ -29,8 +29,9 @@ without losing data.
 
 ## Encoding rules
 
-- You choose the encoder: NVIDIA NVENC, AMD AMF, Intel Quick Sync or the processor (x265). Only the
-  ones that actually work on your computer are offered; a graphics card is recommended.
+- You choose the encoder: NVIDIA NVENC, AMD AMF, Intel Quick Sync, Apple VideoToolbox (Apple Silicon
+  Macs) or the processor (x265). Only the ones that actually work on your computer are offered; a
+  graphics card is recommended.
 - 10-bit sources stay 10-bit (HEVC Main10), 8-bit sources go to Main.
 - `.mov` stays `.mov` with audio untouched, `.mp4` stays `.mp4`, other containers go to `.mp4`.
 - Videos that are already HEVC or AV1 are not offered. Videos with a low bitrate are offered but not
@@ -40,12 +41,23 @@ without losing data.
 
 ## Development
 
-Requirements: [Rust](https://rustup.rs), [Node.js](https://nodejs.org), Microsoft C++ Build Tools on
-Windows, and ffmpeg installed (`winget install Gyan.FFmpeg`).
+Requirements: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) and ffmpeg. On Windows also
+Microsoft C++ Build Tools (`winget install Gyan.FFmpeg` for ffmpeg); on macOS the Xcode Command Line
+Tools (`xcode-select --install`) and `brew install ffmpeg`.
+
+Windows:
 
 ```powershell
 npm install
 .\scripts\fetch-ffmpeg.ps1     # copies ffmpeg and ffprobe into src-tauri/binaries
+npm run tauri dev              # runs the app
+```
+
+macOS:
+
+```sh
+npm install
+./scripts/fetch-ffmpeg.sh      # copies ffmpeg and ffprobe into src-tauri/binaries
 npm run tauri dev              # runs the app
 ```
 
@@ -92,8 +104,9 @@ skúšaj na kópiách videí.
 
 ### Pravidlá kódovania
 
-- Enkóder si vyberieš: NVIDIA NVENC, AMD AMF, Intel Quick Sync alebo procesor (x265). Ponúknu sa iba
-  tie, ktoré na počítači naozaj fungujú; odporúčaná je grafická karta.
+- Enkóder si vyberieš: NVIDIA NVENC, AMD AMF, Intel Quick Sync, Apple VideoToolbox (Macy s Apple
+  Silicon) alebo procesor (x265). Ponúknu sa iba tie, ktoré na počítači naozaj fungujú; odporúčaná
+  je grafická karta.
 - 10-bitové zdroje ostávajú 10-bitové (HEVC Main10), 8-bitové idú do Main.
 - `.mov` ostáva `.mov` so zvukom bez zmeny, `.mp4` ostáva `.mp4`, ostatné idú do `.mp4`.
 - Videá, ktoré už sú v HEVC alebo AV1, sa neponúkajú. Videá s nízkym dátovým tokom sa ponúknu, ale
@@ -102,12 +115,23 @@ skúšaj na kópiách videí.
 
 ### Vývoj
 
-Potrebné: [Rust](https://rustup.rs), [Node.js](https://nodejs.org), na Windowse Microsoft C++ Build
-Tools a nainštalovaný ffmpeg (`winget install Gyan.FFmpeg`).
+Potrebné: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) a ffmpeg. Na Windowse navyše
+Microsoft C++ Build Tools (ffmpeg cez `winget install Gyan.FFmpeg`); na macOS Xcode Command Line Tools
+(`xcode-select --install`) a `brew install ffmpeg`.
+
+Windows:
 
 ```powershell
 npm install
 .\scripts\fetch-ffmpeg.ps1     # skopíruje ffmpeg a ffprobe do src-tauri/binaries
+npm run tauri dev              # spustí aplikáciu
+```
+
+macOS:
+
+```sh
+npm install
+./scripts/fetch-ffmpeg.sh      # skopíruje ffmpeg a ffprobe do src-tauri/binaries
 npm run tauri dev              # spustí aplikáciu
 ```
 

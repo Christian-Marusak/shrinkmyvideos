@@ -216,6 +216,13 @@ fn prepare(tools: &Tools, setup: &EncoderSetup, cfg: &QueueConfig, id: usize, jo
     Prepared::Started(Box::new(Running { id, plan, info, child, live, stderr, readers }))
 }
 
+impl Drop for Running {
+    fn drop(&mut self) {
+        // by now the process has ended and was waited for
+        sys::release(&self.child);
+    }
+}
+
 struct State<'a> {
     emit: &'a dyn Fn(Event),
     summary: Summary,

@@ -24,6 +24,12 @@ pub fn run() {
             commands::stop,
             commands::export_log,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start the application");
+        .build(tauri::generate_context!())
+        .expect("failed to start the application")
+        .run(|_app, event| {
+            // macOS and Linux have no job object: end the running ffmpeg processes ourselves
+            if let tauri::RunEvent::Exit = event {
+                sys::kill_adopted();
+            }
+        });
 }

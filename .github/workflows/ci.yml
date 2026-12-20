@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Build and test on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+      - name: Prepare ffmpeg sidecar
+        run: ./scripts/fetch-ffmpeg.sh
+      - name: Build the interface
+        run: |
+          npm ci
+          npm run build
+      - name: Which encoders work here
+        run: |
+          for enc in hevc_videotoolbox libx265; do
+            if ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=black:s=256x256:d=0.1 \
+                 -c:v $enc -frames:v 1 -f null - ; then echo "$enc: works"; else echo "$enc: does not work"; fi
+          done
+      - name: Core tests
+        working-directory: src-tauri
+        run: cargo test
+      - name: Build the application
+        run: npx tauri build --no-bundle

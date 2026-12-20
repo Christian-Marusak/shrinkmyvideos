@@ -30,7 +30,7 @@ fn runs(program: &Path) -> bool {
 
 impl Tools {
     /// Search order: the SHRINKMYVIDEOS_FFMPEG_DIR variable, the application folder (sidecar),
-    /// its parent folder (tests), and finally the system PATH.
+    /// its parent folder (tests), Homebrew on macOS, and finally the system PATH.
     pub fn locate() -> Result<Tools, String> {
         let mut dirs: Vec<PathBuf> = Vec::new();
         if let Some(dir) = std::env::var_os("SHRINKMYVIDEOS_FFMPEG_DIR") {
@@ -43,6 +43,11 @@ impl Tools {
                     dirs.push(up.to_path_buf());
                 }
             }
+        }
+        // an app started from Finder does not see the shell's PATH, so Homebrew is looked up directly
+        if cfg!(target_os = "macos") {
+            dirs.push(PathBuf::from("/opt/homebrew/bin"));
+            dirs.push(PathBuf::from("/usr/local/bin"));
         }
         for dir in dirs {
             let ffmpeg = dir.join(exe("ffmpeg"));
