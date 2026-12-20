@@ -34,6 +34,14 @@ pub struct Inner {
 #[derive(Default, Clone)]
 pub struct AppState(Arc<Inner>);
 
+impl AppState {
+    /// The application is quitting: stop the encoding and give the queue a moment to delete its
+    /// unfinished files, so that no `.hevcpart` is left behind until the folder is scanned again.
+    pub fn shutdown(&self) {
+        queue::stop_and_wait(&self.0.stop, &self.0.encoding, std::time::Duration::from_secs(5));
+    }
+}
+
 #[derive(Serialize)]
 pub struct EncoderOption {
     /// hevc_nvenc | hevc_amf | hevc_qsv | libx265
