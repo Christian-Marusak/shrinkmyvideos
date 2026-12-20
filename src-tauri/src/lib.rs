@@ -12,6 +12,8 @@ pub mod scanner;
 pub mod sys;
 pub mod tools;
 
+use tauri::Manager;
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -26,9 +28,11 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to start the application")
-        .run(|_app, event| {
-            // macOS and Linux have no job object: end the running ffmpeg processes ourselves
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // closing the window while encoding: let the queue stop and delete its unfinished files
+                app.state::<commands::AppState>().shutdown();
+                // macOS and Linux have no job object: end whatever ffmpeg is still running ourselves
                 sys::kill_adopted();
             }
         });
